@@ -1,0 +1,226 @@
+/*
+ruis-render-metal - Metal renderer
+
+Copyright (C) 2012-2026  Ivan Gagis <igagis@gmail.com>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/* ================ LICENSE END ================ */
+
+#pragma once
+
+#include <Metal/Metal.h>
+#include <QuartzCore/QuartzCore.h>
+
+// Metal/QuartzCore pulls in <assert.h>; the utki headers below need the
+// assert macro undefined so utki::assert() resolves to the function, not the macro.
+#undef assert
+
+#include <r4/rectangle.hpp>
+#include <r4/vector.hpp>
+#include <ruis/render/context.hpp>
+#include <ruis/render/frame_buffer.hpp>
+#include <ruis/render/native_window.hpp>
+#include <ruis/render/texture_2d.hpp>
+#include <ruis/render/texture_depth.hpp>
+#include <utki/shared.hpp>
+
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+#include "factory.hpp"
+#include "frame_buffer.hpp"
+#include "metal.hpp"
+#include "shader_base.hpp"
+#include "vertex_array.hpp"
+
+namespace ruis::render::metal {
+
+// a cache key for pipeline states
+struct pipeline_key {
+	uint8_t shader_kind = 0;     // shader_kind enum
+	uint8_t topology = 0;        // 0 = triangle, 2 = line_loop, 3 = triangle_strip
+	uint8_t depth_enabled = 0;
+	uint8_t rtv_format = 0;      // low bits of the render target pixel format
+	uint32_t blend_key = 0;      // packed blend factors, 0 = no blending
+
+	bool operator==(const pipeline_key& other) const noexcept
+	{
+		return shader_kind == other.shader_kind &&
+			topology == other.topology &&
+			depth_enabled == other.depth_enabled &&
+			rtv_format == other.rtv_format &&
+			blend_key == other.blend_key;
+	}
+};
+
+struct pipeline_key_hash {
+	uint64_t operator()(const pipeline_key& key) const noexcept
+	{
+		uint64_t hash = 0;
+		auto hash_combine = [&hash](uint64_t value) {
+			hash ^= static_cast<uint64_t>(value) + 0x9e3779b97f4a7c15ULL + (hash << 6) + (hash >> 2);
+		};
+		hash_combine(key.shader_kind);
+		hash_combine(key.topology);
+		hash_combine(key.depth_enabled);
+		hash_combine(key.rtv_format);
+		hash_combine(key.blend_key);
+		return hash;
+	}
+};
+
+// one active Metal frame (command buffer + render pass).
+// A frame corresponds to the framebuffer it was created for: nullptr means window.
+struct active_frame {
+	// the frame buffer being drawn into (nullptr = window)
+	ruis::render::frame_buffer* fb = nullptr;
+	id<MTLCommandBuffer> command_buffer = nil;
+	id<MTLRenderCommandEncoder> encoder = nil;
+	// the CAMetalLayer (for window rendering)
+	CAMetalLayer* layer = nil;
+	id<CAMetalDrawable> drawable = nil;
+	// the color texture/format being drawn into
+	id<MTLTexture> color_texture = nil;
+	id<MTLTexture> depth_texture = nil;
+	MTLPixelFormat color_format = MTLPixelFormatInvalid;
+};
+
+// per-framebuffer pending clear requests. The requests are stored relative to
+// the frame buffer that is current when the clear is requested: they apply only
+// to the frame created for that frame buffer, never to the window or vice versa.
+struct pending_clears {
+	bool color = false;
+	bool depth = false;
+};
+
+// the Metal rendering context.
+//
+// Frames are created lazily by the draw call (one per current frame buffer)
+// and kept on a stack, so nested frame buffers (widget caches) can coexist
+// with the window frame. The window frame owns the CAMetalDrawable and is
+// presented in swap_frame_buffers().
+class context : public ruis::render::context
+{
+	std::vector<active_frame> m_frame_stack;
+
+	// per-context pipeline state cache
+	std::unordered_map<pipeline_key, id<MTLRenderPipelineState>, pipeline_key_hash> m_pipeline_cache;
+
+	id<MTLDepthStencilState> m_depth_stencil_state = nil;
+	bool m_blend_enabled = false;
+	bool m_depth_enabled = true;
+	bool m_scissor_enabled = false;
+	r4::rectangle<uint32_t> m_scissor_rect{};
+	r4::rectangle<uint32_t> m_viewport_rect{};
+
+	// blend state
+	ruis::render::context::blend_factor m_src_color_factor = ruis::render::context::blend_factor::one;
+	ruis::render::context::blend_factor m_dst_color_factor = ruis::render::context::blend_factor::zero;
+	ruis::render::context::blend_factor m_src_alpha_factor = ruis::render::context::blend_factor::one;
+	ruis::render::context::blend_factor m_dst_alpha_factor = ruis::render::context::blend_factor::zero;
+
+	// pending clears, keyed by active frame buffer (nullptr = window)
+	std::unordered_map<const void*, pending_clears> m_pending_clears;
+
+	// cached depth texture for window frames (recreated when dims change)
+	r4::vector2<uint32_t> m_window_depth_dims{};
+	id<MTLTexture> m_window_depth_texture = nil;
+
+	CAMetalLayer* get_metal_layer() const noexcept;
+
+	id<MTLTexture> ensure_window_depth_texture(const r4::vector2<uint32_t>& dims);
+
+	void begin_frame_for(ruis::render::frame_buffer* fb);
+	id<MTLRenderCommandEncoder> ensure_frame();
+	void teardown_frame();
+	void flush_frame(bool present);
+
+	id<MTLDepthStencilState> ensure_depth_stencil_state();
+	id<MTLRenderPipelineState> get_pipeline(const pipeline_key& key);
+	pipeline_key make_key(const ruis::render::vertex_array& va, shader_kind kind) const;
+	uint32_t blend_key_bits() const;
+
+
+public:
+	context(
+		utki::shared_ref<ruis::render::native_window> native_window, //
+		utki::shared_ref<const ruis::render::factory> render_factory
+	);
+
+	context(const context&) = delete;
+	context& operator=(const context&) = delete;
+
+	context(context&&) = delete;
+	context& operator=(context&&) = delete;
+
+	~context() override;
+
+	// the full draw call. Called by the shaders in this library.
+	void draw(
+		shader_kind kind, //
+		const ruis::render::vertex_array& va,
+		const texture_2d* texture,
+		const uniforms_struct* uniforms
+	);
+
+	// ruis::render::context overrides
+
+	utki::shared_ref<ruis::render::frame_buffer> make_framebuffer( //
+		std::shared_ptr<ruis::render::texture_2d> color,
+		std::shared_ptr<ruis::render::texture_depth> depth,
+		std::shared_ptr<ruis::render::texture_stencil> stencil
+	) override;
+
+	void set_framebuffer_internal(ruis::render::frame_buffer* fb) override;
+
+	void clear_framebuffer_color() override;
+
+	void clear_framebuffer_depth() override;
+
+	void clear_framebuffer_stencil() override;
+
+	r4::vector2<uint32_t> to_window_coords(const ruis::vec2& point) const override;
+
+	bool is_scissor_enabled() const noexcept override;
+
+	void enable_scissor(bool enable) override;
+
+	r4::rectangle<uint32_t> get_scissor() const override;
+
+	void set_scissor(const r4::rectangle<uint32_t>& r) override;
+
+	r4::rectangle<uint32_t> get_viewport() const override;
+
+	void set_viewport(const r4::rectangle<uint32_t>& r) override;
+
+	void enable_blend(bool enable) override;
+
+	void set_blend_func(
+		blend_factor src_color, //
+		blend_factor dst_color,
+		blend_factor src_alpha, //
+		blend_factor dst_alpha
+	) override;
+
+	bool is_depth_enabled() const noexcept override;
+
+	void enable_depth(bool enable) override;
+
+	void swap_frame_buffers() override;
+};
+
+} // namespace ruis::render::metal

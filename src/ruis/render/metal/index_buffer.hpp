@@ -1,0 +1,62 @@
+/*
+ruis-render-metal - Metal renderer
+
+Copyright (C) 2012-2026  Ivan Gagis <igagis@gmail.com>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/* ================ LICENSE END ================ */
+
+#pragma once
+
+#include <Metal/Metal.h>
+
+// Metal headers pull in <assert.h>; the utki headers below need the
+// assert macro undefined so utki::assert() resolves to the function, not the macro.
+#undef assert
+#include <ruis/render/index_buffer.hpp>
+
+#include <cstdint>
+#include <utki/span.hpp>
+
+namespace ruis::render::metal {
+
+class index_buffer : public ruis::render::index_buffer
+{
+public:
+	id<MTLBuffer> buffer = nil;
+	size_t count = 0;
+	MTLIndexType index_type = MTLIndexTypeUInt32;
+
+	index_buffer(
+		const utki::shared_ref<const ruis::render::factory>& factory, //
+		utki::span<const uint32_t> data
+	);
+
+	index_buffer(
+		const utki::shared_ref<const ruis::render::factory>& factory, //
+		utki::span<const uint16_t> data
+	);
+
+	index_buffer(const index_buffer&) = delete;
+	index_buffer& operator=(const index_buffer&) = delete;
+
+	index_buffer(index_buffer&&) = delete;
+	index_buffer& operator=(index_buffer&&) = delete;
+
+	~index_buffer() override = default;
+};
+
+} // namespace ruis::render::metal
