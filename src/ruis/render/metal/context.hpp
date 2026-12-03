@@ -37,8 +37,6 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 #include <ruis/render/texture_depth.hpp>
 #include <utki/shared.hpp>
 
-#include "surface.hpp"
-
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -147,35 +145,35 @@ struct pending_clears {
 // presented in swap_frame_buffers().
 class context : public ruis::render::context
 {
-	std::vector<active_frame> m_frame_stack;
+	std::vector<active_frame> frame_stack;
 
 	// per-context pipeline state cache
-	std::unordered_map<pipeline_key, NS::SharedPtr<MTL::RenderPipelineState>, pipeline_key_hash> m_pipeline_cache;
+	std::unordered_map<pipeline_key, NS::SharedPtr<MTL::RenderPipelineState>, pipeline_key_hash> pipeline_cache;
 
-	NS::SharedPtr<MTL::DepthStencilState> m_depth_stencil_state;
-	bool m_blend_enabled = false;
-	bool m_depth_enabled = true;
-	bool m_scissor_enabled = false;
-	r4::rectangle<uint32_t> m_scissor_rect{};
-	r4::rectangle<uint32_t> m_viewport_rect{};
+	NS::SharedPtr<MTL::DepthStencilState> depth_stencil_state;
+	bool blend_enabled = false;
+	bool depth_enabled = true;
+	bool scissor_enabled = false;
+	r4::rectangle<uint32_t> scissor_rect{};
+	r4::rectangle<uint32_t> viewport_rect{};
 
 	// blend state
-	ruis::render::context::blend_factor m_src_color_factor = ruis::render::context::blend_factor::one;
-	ruis::render::context::blend_factor m_dst_color_factor = ruis::render::context::blend_factor::zero;
-	ruis::render::context::blend_factor m_src_alpha_factor = ruis::render::context::blend_factor::one;
-	ruis::render::context::blend_factor m_dst_alpha_factor = ruis::render::context::blend_factor::zero;
+	ruis::render::context::blend_factor src_color_factor = ruis::render::context::blend_factor::one;
+	ruis::render::context::blend_factor dst_color_factor = ruis::render::context::blend_factor::zero;
+	ruis::render::context::blend_factor src_alpha_factor = ruis::render::context::blend_factor::one;
+	ruis::render::context::blend_factor dst_alpha_factor = ruis::render::context::blend_factor::zero;
 
 	// pending clears, keyed by active frame buffer (nullptr = window)
-	std::unordered_map<const void*, pending_clears> m_pending_clears;
+	std::unordered_map<const void*, ruis::render::metal::pending_clears> pending_clears;
 
 	// cached depth texture for window frames (recreated when dims change)
-	r4::vector2<uint32_t> m_window_depth_dims{};
-	NS::SharedPtr<MTL::Texture> m_window_depth_texture;
+	r4::vector2<uint32_t> window_depth_dims{};
+	NS::SharedPtr<MTL::Texture> window_depth_texture;
 
-	// the surface (window's CAMetalLayer + shared device) - owned by the glue
-	utki::shared_ref<const surface> m_surface;
+	// the window's CAMetalLayer, owned by the native_window - must not be nullptr
+	CA::MetalLayer& metal_layer;
 
-	CA::MetalLayer* get_metal_layer() const noexcept;
+	CA::MetalLayer& get_metal_layer() const noexcept;
 
 	NS::SharedPtr<MTL::Texture> ensure_window_depth_texture(const r4::vector2<uint32_t>& dims);
 
@@ -190,9 +188,16 @@ class context : public ruis::render::context
 	uint32_t blend_key_bits() const;
 
 public:
+	/**
+	 * @brief Create the Metal rendering context.
+	 * @param native_window - the window the context renders into.
+	 * @param metal_layer - the CAMetalLayer of the window. Must be the one held
+	 *                      by the passed native_window - must not be nullptr.
+	 * @param factory - the shared factory (owns the Metal device and queue).
+	 */
 	context(
 		utki::shared_ref<ruis::render::native_window> native_window, //
-		utki::shared_ref<const surface> surface, //
+		CA::MetalLayer& metal_layer, //
 		const utki::shared_ref<const ruis::render::factory>& factory
 	);
 

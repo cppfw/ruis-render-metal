@@ -38,13 +38,12 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 #include "texture_2d.hpp"
 #include "texture_depth.hpp"
 #include "vertex_array.hpp"
-#include "surface.hpp"
 
 namespace ruis::render::metal {
 
 context::context(
 	utki::shared_ref<ruis::render::native_window> native_window, //
-	utki::shared_ref<const surface> surface, //
+	CA::MetalLayer& metal_layer, //
 	const utki::shared_ref<const ruis::render::factory>& factory
 ) :
 	ruis::render::context(
@@ -57,13 +56,13 @@ context::context(
 				.set_identity().scale(2, -2, 1).translate(-0.5, -0.5, 0)
 		} // clang-format on
 	),
-	m_surface(surface)
+	metal_layer(metal_layer)
 {}
 
 context::~context()
 {
 	// finish any pending frames without presenting
-	while (!this->m_frame_stack.empty()) {
+	while (!this->frame_stack.empty()) {
 		this->teardown_frame();
 	}
 }
@@ -72,32 +71,29 @@ context::~context()
 // helpers
 // =============================================================================
 
-CA::MetalLayer* context::get_metal_layer() const noexcept
+CA::MetalLayer& context::get_metal_layer() const noexcept
 {
-	auto* layer = this->m_surface.get().get_layer();
-	if (layer == nullptr) {
-		return nullptr;
-	}
-	if (layer->device() == nullptr) {
+	// the layer may have no device yet (before the first frame); assign it once
+	if (this->metal_layer.device() == nullptr) {
 		auto& fac = static_cast<const ruis::render::metal::factory&>(this->fac());
-		layer->setDevice(fac.get_device());
+		this->metal_layer.setDevice(fac.get_device());
 	}
-	return layer;
+	return this->metal_layer;
 }
 
 NS::SharedPtr<MTL::Texture> context::ensure_window_depth_texture(const r4::vector2<uint32_t>& dims)
 {
-	if (this->m_window_depth_texture && this->m_window_depth_dims == dims) {
-		return this->m_window_depth_texture;
+	if (this->window_depth_texture && this->window_depth_dims == dims) {
+		return this->window_depth_texture;
 	}
 
 	auto& fac = static_cast<const ruis::render::metal::factory&>(this->fac());
 
 	auto descriptor = NS::RetainPtr(MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatDepth32Float, dims.x(), dims.y(), false));
 	descriptor->setUsage(MTL::TextureUsageRenderTarget);
-	this->m_window_depth_texture = NS::TransferPtr(fac.get_device()->newTexture(descriptor.get()));
-	this->m_window_depth_dims = dims;
-	return this->m_window_depth_texture;
+	this->window_depth_texture = NS::TransferPtr(fac.get_device()->newTexture(descriptor.get()));
+	this->window_depth_dims = dims;
+	return this->window_depth_texture;
 }
 
 static uint8_t topology_key(ruis::render::vertex_array::mode mode)
@@ -175,9 +171,9 @@ pipeline_key context::make_key(
 	pipeline_key key{
 		.shader_kind = uint8_t(kind),
 		.topology = topology_key(va.rendering_mode),
-		.depth_enabled = uint8_t(this->m_depth_enabled),
-		.rtv_format = static_cast<uint8_t>(this->m_frame_stack.empty() ? MTL::PixelFormatRGBA8Unorm : this->m_frame_stack.back().color_format),
-		.blend_key = this->m_blend_enabled ? this->blend_key_bits() : 0
+		.depth_enabled = uint8_t(this->depth_enabled),
+		.rtv_format = static_cast<uint8_t>(this->frame_stack.empty() ? MTL::PixelFormatRGBA8Unorm : this->frame_stack.back().color_format),
+		.blend_key = this->blend_enabled ? this->blend_key_bits() : 0
 	};
 	return key;
 }
@@ -243,12 +239,12 @@ static NS::SharedPtr<MTL::RenderPipelineState> create_pipeline(const context& se
 
 NS::SharedPtr<MTL::RenderPipelineState> context::get_pipeline(const pipeline_key& key)
 {
-	auto it = this->m_pipeline_cache.find(key);
-	if (it != this->m_pipeline_cache.end()) {
+	auto it = this->pipeline_cache.find(key);
+	if (it != this->pipeline_cache.end()) {
 		return it->second;
 	}
 	auto state = create_pipeline(*this, key);
-	this->m_pipeline_cache[key] = state;
+	this->pipeline_cache[key] = state;
 	return state;
 }
 
@@ -257,23 +253,23 @@ uint32_t context::blend_key_bits() const
 	auto factor_bits = [](blend_factor f) -> uint32_t {
 		return uint32_t(f) & 0xff;
 	};
-	return factor_bits(this->m_src_color_factor) |
-		(factor_bits(this->m_dst_color_factor) << 8) |
-		(factor_bits(this->m_src_alpha_factor) << 16) |
-		(factor_bits(this->m_dst_alpha_factor) << 24);
+	return factor_bits(this->src_color_factor) |
+		(factor_bits(this->dst_color_factor) << 8) |
+		(factor_bits(this->src_alpha_factor) << 16) |
+		(factor_bits(this->dst_alpha_factor) << 24);
 }
 
 NS::SharedPtr<MTL::DepthStencilState> context::ensure_depth_stencil_state()
 {
-	if (this->m_depth_stencil_state.get() != nullptr) {
-		return this->m_depth_stencil_state;
+	if (this->depth_stencil_state.get() != nullptr) {
+		return this->depth_stencil_state;
 	}
 	auto& fac = static_cast<const ruis::render::metal::factory&>(this->fac());
 	auto ds_desc = NS::TransferPtr(MTL::DepthStencilDescriptor::alloc()->init());
 	ds_desc->setDepthCompareFunction(MTL::CompareFunctionLess);
 	ds_desc->setDepthWriteEnabled(true);
-	this->m_depth_stencil_state = NS::TransferPtr(fac.get_device()->newDepthStencilState(ds_desc.get()));
-	return this->m_depth_stencil_state;
+	this->depth_stencil_state = NS::TransferPtr(fac.get_device()->newDepthStencilState(ds_desc.get()));
+	return this->depth_stencil_state;
 }
 
 // =============================================================================
@@ -282,13 +278,13 @@ NS::SharedPtr<MTL::DepthStencilState> context::ensure_depth_stencil_state()
 
 void context::begin_frame_for(ruis::render::frame_buffer* fb)
 {
-	auto it = this->m_pending_clears.find(fb);
+	auto it = this->pending_clears.find(fb);
 	bool clear_color = false;
 	bool clear_depth = false;
-	if (it != this->m_pending_clears.end()) {
+	if (it != this->pending_clears.end()) {
 		clear_color = it->second.color;
 		clear_depth = it->second.depth;
-		this->m_pending_clears.erase(it);
+		this->pending_clears.erase(it);
 	}
 
 	auto& fac = static_cast<const ruis::render::metal::factory&>(this->fac());
@@ -309,10 +305,7 @@ void context::begin_frame_for(ruis::render::frame_buffer* fb)
 			depth_texture = fb_depth.texture.get();
 		}
 	} else {
-		layer = this->get_metal_layer();
-		if (layer == nullptr) {
-			throw std::runtime_error("metal::context::begin_frame_for(): no CAMetalLayer on the native window");
-		}
+		layer = &this->get_metal_layer();
 		drawable = layer->nextDrawable();
 		if (drawable == nullptr) {
 			throw std::runtime_error("metal::context::begin_frame_for(): CAMetalLayer returned no drawable");
@@ -326,7 +319,7 @@ void context::begin_frame_for(ruis::render::frame_buffer* fb)
 		depth_texture = depth.get();
 	}
 
-	auto& frame = this->m_frame_stack.emplace_back();
+	auto& frame = this->frame_stack.emplace_back();
 	frame.fb = fb;
 	frame.command_buffer = queue->commandBuffer();
 	frame.encoder = nullptr;
@@ -372,10 +365,10 @@ void context::begin_frame_for(ruis::render::frame_buffer* fb)
 MTL::RenderCommandEncoder* context::ensure_frame()
 {
 	auto* fb = this->get_framebuffer().get();
-	if (this->m_frame_stack.empty() || this->m_frame_stack.back().fb != fb) {
+	if (this->frame_stack.empty() || this->frame_stack.back().fb != fb) {
 		this->begin_frame_for(fb);
 	}
-	return this->m_frame_stack.back().encoder;
+	return this->frame_stack.back().encoder;
 }
 
 utki::shared_ref<ruis::render::frame_buffer> context::make_framebuffer(
@@ -394,10 +387,10 @@ utki::shared_ref<ruis::render::frame_buffer> context::make_framebuffer(
 
 void context::teardown_frame()
 {
-	if (this->m_frame_stack.empty()) {
+	if (this->frame_stack.empty()) {
 		return;
 	}
-	auto& frame = this->m_frame_stack.back();
+	auto& frame = this->frame_stack.back();
 	if (frame.encoder != nullptr) {
 		frame.encoder->endEncoding();
 		frame.encoder = nullptr;
@@ -406,15 +399,15 @@ void context::teardown_frame()
 		frame.command_buffer->commit();
 		frame.command_buffer = nullptr;
 	}
-	this->m_frame_stack.pop_back();
+	this->frame_stack.pop_back();
 }
 
 void context::flush_frame(bool present)
 {
-	if (this->m_frame_stack.empty()) {
+	if (this->frame_stack.empty()) {
 		return;
 	}
-	auto& frame = this->m_frame_stack.back();
+	auto& frame = this->frame_stack.back();
 	if (frame.encoder != nullptr) {
 		frame.encoder->endEncoding();
 		frame.encoder = nullptr;
@@ -426,7 +419,7 @@ void context::flush_frame(bool present)
 		frame.command_buffer->commit();
 		frame.command_buffer = nullptr;
 	}
-	this->m_frame_stack.pop_back();
+	this->frame_stack.pop_back();
 }
 
 // =============================================================================
@@ -446,7 +439,7 @@ void context::draw(
 	auto pipeline = this->get_pipeline(key);
 
 	// viewport — always set per draw so the state matches the framework
-	auto vrect = this->m_viewport_rect;
+	auto vrect = this->viewport_rect;
 	if (vrect.d.x() > 0 && vrect.d.y() > 0) {
 		MTL::Viewport vp{
 			double(vrect.p.x()), //
@@ -460,7 +453,7 @@ void context::draw(
 	}
 
 	// scissor — when disabled, cover the whole viewport
-	auto sr = this->m_scissor_enabled ? this->m_scissor_rect : this->m_viewport_rect;
+	auto sr = this->scissor_enabled ? this->scissor_rect : this->viewport_rect;
 	MTL::ScissorRect scissor{
 		NS::UInteger(sr.p.x()), //
 		NS::UInteger(sr.p.y()), //
@@ -494,7 +487,7 @@ void context::draw(
 	}
 
 	encoder->setRenderPipelineState(pipeline.get());
-	if (this->m_depth_enabled) {
+	if (this->depth_enabled) {
 		encoder->setDepthStencilState(this->ensure_depth_stencil_state().get());
 	}
 
@@ -523,12 +516,12 @@ void context::set_framebuffer_internal(ruis::render::frame_buffer* fb)
 
 	// teardown every non-window frame (cache frames), keeping the window frame
 	// (if any) at the bottom of the stack
-	while (!this->m_frame_stack.empty() && this->m_frame_stack.back().fb != nullptr) {
+	while (!this->frame_stack.empty() && this->frame_stack.back().fb != nullptr) {
 		this->teardown_frame();
 	}
 
 	// ensure the frame for the target frame buffer is on top
-	if (fb != nullptr || !this->m_frame_stack.empty()) {
+	if (fb != nullptr || !this->frame_stack.empty()) {
 		this->ensure_frame();
 	}
 }
@@ -536,13 +529,13 @@ void context::set_framebuffer_internal(ruis::render::frame_buffer* fb)
 void context::clear_framebuffer_color()
 {
 	auto* fb = this->get_framebuffer().get();
-	this->m_pending_clears[fb].color = true;
+	this->pending_clears[fb].color = true;
 }
 
 void context::clear_framebuffer_depth()
 {
 	auto* fb = this->get_framebuffer().get();
-	this->m_pending_clears[fb].depth = true;
+	this->pending_clears[fb].depth = true;
 }
 
 void context::clear_framebuffer_stencil()
@@ -564,37 +557,37 @@ r4::vector2<uint32_t> context::to_window_coords(const ruis::vec2& point) const
 
 bool context::is_scissor_enabled() const noexcept
 {
-	return this->m_scissor_enabled;
+	return this->scissor_enabled;
 }
 
 void context::enable_scissor(bool enable)
 {
-	this->m_scissor_enabled = enable;
+	this->scissor_enabled = enable;
 }
 
 r4::rectangle<uint32_t> context::get_scissor() const
 {
-	return this->m_scissor_rect;
+	return this->scissor_rect;
 }
 
 void context::set_scissor(const r4::rectangle<uint32_t>& r)
 {
-	this->m_scissor_rect = r;
+	this->scissor_rect = r;
 }
 
 r4::rectangle<uint32_t> context::get_viewport() const
 {
-	return this->m_viewport_rect;
+	return this->viewport_rect;
 }
 
 void context::set_viewport(const r4::rectangle<uint32_t>& r)
 {
-	this->m_viewport_rect = r;
+	this->viewport_rect = r;
 }
 
 void context::enable_blend(bool enable)
 {
-	this->m_blend_enabled = enable;
+	this->blend_enabled = enable;
 }
 
 void context::set_blend_func(
@@ -604,31 +597,31 @@ void context::set_blend_func(
 	blend_factor dst_alpha
 )
 {
-	this->m_src_color_factor = src_color;
-	this->m_dst_color_factor = dst_color;
-	this->m_src_alpha_factor = src_alpha;
-	this->m_dst_alpha_factor = dst_alpha;
+	this->src_color_factor = src_color;
+	this->dst_color_factor = dst_color;
+	this->src_alpha_factor = src_alpha;
+	this->dst_alpha_factor = dst_alpha;
 }
 
 bool context::is_depth_enabled() const noexcept
 {
-	return this->m_depth_enabled;
+	return this->depth_enabled;
 }
 
 void context::enable_depth(bool enable)
 {
-	this->m_depth_enabled = enable;
+	this->depth_enabled = enable;
 }
 
 void context::swap_frame_buffers()
 {
 	// teardown any stray non-window frames
-	while (!this->m_frame_stack.empty() && this->m_frame_stack.back().fb != nullptr) {
+	while (!this->frame_stack.empty() && this->frame_stack.back().fb != nullptr) {
 		this->teardown_frame();
 	}
 
 	// flush the window frame (if any); if the frame stack is empty, nothing was drawn
-	if (!this->m_frame_stack.empty()) {
+	if (!this->frame_stack.empty()) {
 		this->flush_frame(true);
 	}
 }
