@@ -25,6 +25,7 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 #include <cstring>
 #include <limits>
 #include <unordered_map>
+#include <utility>
 
 #include <ruis/render/frame_buffer.hpp>
 #include <utki/shared.hpp>
@@ -44,11 +45,11 @@ namespace ruis::render::metal {
 context::context(
 	utki::shared_ref<ruis::render::native_window> native_window, //
 	CA::MetalLayer& metal_layer, //
-	const utki::shared_ref<const ruis::render::factory>& factory
+	utki::shared_ref<const ruis::render::factory> factory
 ) :
 	ruis::render::context(
-		native_window, //
-		factory, //
+		std::move(native_window), //
+		std::move(factory), //
 		// Metal has NDC with +Y up and the frame buffer origin at the top-left;
 		// the framework is y-down, so flip the Y axis.
 		{

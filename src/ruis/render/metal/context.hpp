@@ -198,7 +198,7 @@ public:
 	context(
 		utki::shared_ref<ruis::render::native_window> native_window, //
 		CA::MetalLayer& metal_layer, //
-		const utki::shared_ref<const ruis::render::factory>& factory
+		utki::shared_ref<const ruis::render::factory> factory
 	);
 
 	context(const context&) = delete;
