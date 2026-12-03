@@ -19,28 +19,24 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 /* ================ LICENSE END ================ */
 
-#include "texture_depth.hpp"
+#include "surface.hpp"
 
 #include "factory.hpp"
 
 namespace ruis::render::metal {
 
-texture_depth::texture_depth(
-	const utki::shared_ref<const ruis::render::factory>& factory, //
-	rasterimage::dimensioned::dimensions_type dims
-) :
-	ruis::render::texture_depth(factory, dims)
+surface::surface(const factory& factory, CA::MetalLayer* layer) :
+	factory_(factory),
+	layer_(layer)
 {
-	auto& fac = static_cast<const ruis::render::metal::factory&>(factory.get());
+	if (this->layer_ == nullptr) {
+		throw std::runtime_error("metal::surface: layer must not be nullptr");
+	}
+}
 
-	id<MTLDevice> device = fac.get_device();
-
-	MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
-		width:(NSUInteger)dims.x()
-		height:(NSUInteger)dims.y()
-		mipmapped:NO];
-	descriptor.usage = MTLTextureUsageRenderTarget;
-	this->texture = [device newTextureWithDescriptor:descriptor];
+MTL::Device* surface::get_device() const
+{
+	return this->factory_.get_device();
 }
 
 } // namespace ruis::render::metal

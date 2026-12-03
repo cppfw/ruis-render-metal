@@ -15,23 +15,23 @@ set(dir_name ruis)
 # Otherwise VCPKG does not set the CMAKE_PREFIX_PATH to find packages.
 find_package(myci CONFIG REQUIRED)
 
-# Metal and QuartzCore need Objective-C++.
-enable_language(OBJCXX)
-
 set(srcs)
 myci_add_source_files(srcs
     DIRECTORY
         ../../src/${dir_name}
     RECURSIVE
     PATTERNS
-        "*.mm" "*.hpp"
+        "*.cpp" "*.hpp"
 )
 
 myci_declare_library(${name}
     SOURCES
         ${srcs}
+    PRIVATE_INCLUDE_DIRECTORIES
+        ../../vendor/metal-cpp
     PUBLIC_INCLUDE_DIRECTORIES
         ../../src
+        ../../vendor/metal-cpp
     INSTALL_INCLUDE_DIRECTORIES
         ../../src/${dir_name}
     DEPENDENCIES

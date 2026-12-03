@@ -21,9 +21,9 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
-#include <Metal/Metal.h>
+#include <Metal/Metal.hpp>
 
-// Metal headers pull in <assert.h>; the utki headers below need the
+// metal-cpp headers pull in <assert.h>; the utki headers below need the
 // assert macro undefined so utki::assert() resolves to the function, not the macro.
 #undef assert
 
@@ -31,13 +31,15 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 #include <ruis/render/factory.hpp>
 
+#include "vertex_array.hpp"
+
 namespace ruis::render::metal {
 
 class factory : public ruis::render::factory
 {
-	id<MTLDevice> device;
-	id<MTLCommandQueue> queue;
-	id<MTLLibrary> library = nil;
+	NS::SharedPtr<MTL::Device> device;
+	NS::SharedPtr<MTL::CommandQueue> queue;
+	NS::SharedPtr<MTL::Library> library;
 
 public:
 	factory();
@@ -50,19 +52,19 @@ public:
 
 	~factory() override = default;
 
-	id<MTLDevice> get_device() const noexcept
+	MTL::Device* get_device() const noexcept
 	{
-		return this->device;
+		return this->device.get();
 	}
 
-	id<MTLCommandQueue> get_queue() const noexcept
+	MTL::CommandQueue* get_queue() const noexcept
 	{
-		return this->queue;
+		return this->queue.get();
 	}
 
-	id<MTLLibrary> get_library() const noexcept
+	MTL::Library* get_library() const noexcept
 	{
-		return this->library;
+		return this->library.get();
 	}
 
 protected:

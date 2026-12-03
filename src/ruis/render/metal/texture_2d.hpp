@@ -21,7 +21,7 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
-#include <Metal/Metal.h>
+#include <Metal/Metal.hpp>
 
 // Metal headers pull in <assert.h>; the utki headers below need the
 // assert macro undefined so utki::assert() resolves to the function, not the macro.
@@ -39,9 +39,9 @@ class factory;
 class texture_2d : public ruis::render::texture_2d
 {
 public:
-	id<MTLTexture> texture = nil;
-	id<MTLSamplerState> sampler = nil;
-	MTLPixelFormat pixel_format = MTLPixelFormatBGRA8Unorm;
+	NS::SharedPtr<MTL::Texture> texture;
+	NS::SharedPtr<MTL::SamplerState> sampler;
+	MTL::PixelFormat pixel_format = MTL::PixelFormatRGBA8Unorm;
 
 	texture_2d(
 		utki::shared_ref<const ruis::render::factory> factory, //
@@ -59,7 +59,10 @@ public:
 
 	~texture_2d() override = default;
 
-	void bind(id<MTLRenderCommandEncoder> encoder) const;
+	void bind(MTL::RenderCommandEncoder* encoder) const;
+
+	MTL::Texture* raw_texture() const noexcept { return this->texture.get(); }
+	MTL::SamplerState* raw_sampler() const noexcept { return this->sampler.get(); }
 };
 
 } // namespace ruis::render::metal

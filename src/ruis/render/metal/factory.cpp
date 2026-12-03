@@ -41,28 +41,35 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 #include "shaders/shader_pos_clr.hpp"
 #include "shaders/shader_pos_tex.hpp"
 
+#include <cstring>
+#include <stdexcept>
+
 namespace ruis::render::metal {
 
 factory::factory() :
-	device(MTLCreateSystemDefaultDevice())
+	device(NS::TransferPtr(MTL::CreateSystemDefaultDevice()))
 {
-	if (!this->device) {
+	if (!this->device.get()) {
 		throw std::runtime_error("metal factory: system default Metal device is not available");
 	}
-	this->queue = [this->device newCommandQueue];
-	if (!this->queue) {
+	this->queue = NS::TransferPtr(this->device.get()->newCommandQueue());
+	if (!this->queue.get()) {
 		throw std::runtime_error("metal factory: failed to create command queue");
 	}
 
-	NSError* error = nullptr;
-	this->library = [this->device newLibraryWithSource:@(shader_library_source())
-		options:nil
-		error:&error];
-	if (!this->library) {
+	NS::Error* error = nullptr;
+	auto source = NS::String::string(shader_library_source(), NS::UTF8StringEncoding);
+	this->library = NS::TransferPtr(this->device.get()->newLibrary(
+		source, //
+		nullptr, //
+		&error
+	));
+	if (!this->library.get()) {
 		throw std::runtime_error(
 			"metal factory: MSL compile failed: " +
-			std::string(error != nullptr ? [[error localizedDescription] UTF8String] : "unknown error")
+			std::string(error != nullptr ? error->localizedDescription()->utf8String() : "unknown error")
 		);
+
 	}
 }
 

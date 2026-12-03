@@ -30,18 +30,22 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 #include <utki/shared.hpp>
 
 #include "factory.hpp"
+#include "metal.hpp"
+#include "shader_base.hpp"
 #include "frame_buffer.hpp"
 #include "index_buffer.hpp"
 #include "vertex_buffer.hpp"
 #include "texture_2d.hpp"
 #include "texture_depth.hpp"
 #include "vertex_array.hpp"
+#include "surface.hpp"
 
 namespace ruis::render::metal {
 
 context::context(
 	utki::shared_ref<ruis::render::native_window> native_window, //
-	utki::shared_ref<const ruis::render::factory> factory
+	utki::shared_ref<const surface> surface, //
+	const utki::shared_ref<const ruis::render::factory>& factory
 ) :
 	ruis::render::context(
 		native_window, //
@@ -52,7 +56,8 @@ context::context(
 			.initial_matrix = ruis::mat4()
 				.set_identity().scale(2, -2, 1).translate(-0.5, -0.5, 0)
 		} // clang-format on
-	)
+	),
+	m_surface(surface)
 {}
 
 context::~context()
@@ -67,33 +72,30 @@ context::~context()
 // helpers
 // =============================================================================
 
-CAMetalLayer* context::get_metal_layer() const noexcept
+CA::MetalLayer* context::get_metal_layer() const noexcept
 {
-	if (const auto metal_layer = this->native_window.get().get_native_metal_layer()) {
-		auto* layer = (__bridge CAMetalLayer*)metal_layer;
-		if (layer.device == nil) {
-			auto& fac = static_cast<const ruis::render::metal::factory&>(this->fac());
-			layer.device = fac.get_device();
-		}
-		return layer;
+	auto* layer = this->m_surface.get().get_layer();
+	if (layer == nullptr) {
+		return nullptr;
 	}
-	return nil;
+	if (layer->device() == nullptr) {
+		auto& fac = static_cast<const ruis::render::metal::factory&>(this->fac());
+		layer->setDevice(fac.get_device());
+	}
+	return layer;
 }
 
-id<MTLTexture> context::ensure_window_depth_texture(const r4::vector2<uint32_t>& dims)
+NS::SharedPtr<MTL::Texture> context::ensure_window_depth_texture(const r4::vector2<uint32_t>& dims)
 {
-	if (this->m_window_depth_texture != nil && this->m_window_depth_dims == dims) {
+	if (this->m_window_depth_texture && this->m_window_depth_dims == dims) {
 		return this->m_window_depth_texture;
 	}
 
 	auto& fac = static_cast<const ruis::render::metal::factory&>(this->fac());
 
-	MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
-		width:(NSUInteger)dims.x()
-		height:(NSUInteger)dims.y()
-		mipmapped:NO];
-	descriptor.usage = MTLTextureUsageRenderTarget;
-	this->m_window_depth_texture = [fac.get_device() newTextureWithDescriptor:descriptor];
+	auto descriptor = NS::RetainPtr(MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatDepth32Float, dims.x(), dims.y(), false));
+	descriptor->setUsage(MTL::TextureUsageRenderTarget);
+	this->m_window_depth_texture = NS::TransferPtr(fac.get_device()->newTexture(descriptor.get()));
 	this->m_window_depth_dims = dims;
 	return this->m_window_depth_texture;
 }
@@ -110,26 +112,26 @@ static uint8_t topology_key(ruis::render::vertex_array::mode mode)
 	}
 }
 
-static MTLPrimitiveType topology_for(ruis::render::vertex_array::mode mode)
+static MTL::PrimitiveType topology_for(ruis::render::vertex_array::mode mode)
 {
 	switch (mode) {
 	case ruis::render::vertex_array::mode::triangle_strip:
-		return MTLPrimitiveTypeTriangleStrip;
+		return MTL::PrimitiveTypeTriangleStrip;
 	case ruis::render::vertex_array::mode::line_loop:
 		// Metal has no line-loop primitive; not supported
 		throw std::logic_error("metal::context: line_loop rendering mode is not supported");
 	default:
-		return MTLPrimitiveTypeTriangle;
+		return MTL::PrimitiveTypeTriangle;
 	}
 }
 
-static MTLPrimitiveTopologyClass topology_class_for(ruis::render::vertex_array::mode mode)
+static MTL::PrimitiveTopologyClass topology_class_for(ruis::render::vertex_array::mode mode)
 {
 	switch (mode) {
 	case ruis::render::vertex_array::mode::line_loop:
 		throw std::logic_error("metal::context: line_loop rendering mode is not supported");
 	default:
-		return MTLPrimitiveTopologyClassTriangle;
+		return MTL::PrimitiveTopologyClassTriangle;
 	}
 }
 
@@ -174,17 +176,17 @@ pipeline_key context::make_key(
 		.shader_kind = uint8_t(kind),
 		.topology = topology_key(va.rendering_mode),
 		.depth_enabled = uint8_t(this->m_depth_enabled),
-		.rtv_format = static_cast<uint8_t>(this->m_frame_stack.empty() ? MTLPixelFormatBGRA8Unorm : this->m_frame_stack.back().color_format),
+		.rtv_format = static_cast<uint8_t>(this->m_frame_stack.empty() ? MTL::PixelFormatRGBA8Unorm : this->m_frame_stack.back().color_format),
 		.blend_key = this->m_blend_enabled ? this->blend_key_bits() : 0
 	};
 	return key;
 }
 
-static id<MTLRenderPipelineState> create_pipeline(const context& self, const pipeline_key& key)
+static NS::SharedPtr<MTL::RenderPipelineState> create_pipeline(const context& self, const pipeline_key& key)
 {
 	auto& fac = static_cast<const ruis::render::metal::factory&>(self.fac());
-	id<MTLDevice> device = fac.get_device();
-	id<MTLLibrary> lib = fac.get_library();
+	auto* device = fac.get_device();
+	auto lib = fac.get_library();
 
 	auto kind = shader_kind(key.shader_kind);
 
@@ -192,50 +194,54 @@ static id<MTLRenderPipelineState> create_pipeline(const context& self, const pip
 	const char* fs_name = nullptr;
 	shader_names(kind, &vs_name, &fs_name);
 
-	id<MTLFunction> vs = [lib newFunctionWithName:@(vs_name)];
-	id<MTLFunction> fs = [lib newFunctionWithName:@(fs_name)];
-	if (vs == nil) {
+	auto vs = lib->newFunction(NS::String::string(vs_name, NS::UTF8StringEncoding));
+	auto fs = lib->newFunction(NS::String::string(fs_name, NS::UTF8StringEncoding));
+	if (vs == nullptr) {
 		throw std::runtime_error(std::string("metal::context: missing shader function: ") + vs_name);
 	}
-	if (fs == nil) {
+	if (fs == nullptr) {
 		throw std::runtime_error(std::string("metal::context: missing shader function: ") + fs_name);
 	}
 
-	MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
-	pd.vertexFunction = vs;
-	pd.fragmentFunction = fs;
-	pd.inputPrimitiveTopology = topology_class_for(static_cast<ruis::render::vertex_array::mode>(key.topology));
-	pd.rasterSampleCount = 1;
-	pd.depthAttachmentPixelFormat = (key.depth_enabled != 0) ? MTLPixelFormatDepth32Float : MTLPixelFormatInvalid;
-	pd.stencilAttachmentPixelFormat = MTLPixelFormatInvalid;
+	auto pd = NS::TransferPtr(MTL::RenderPipelineDescriptor::alloc()->init());
+	pd->setVertexFunction(vs);
+	pd->setFragmentFunction(fs);
+	pd->setInputPrimitiveTopology(topology_class_for(static_cast<ruis::render::vertex_array::mode>(key.topology)));
+	pd->setRasterSampleCount(1);
+	pd->setDepthAttachmentPixelFormat((key.depth_enabled != 0) ? MTL::PixelFormatDepth32Float : MTL::PixelFormatInvalid);
+	pd->setStencilAttachmentPixelFormat(MTL::PixelFormatInvalid);
 
-	MTLRenderPipelineColorAttachmentDescriptor* color_attachment = pd.colorAttachments[0];
-	color_attachment.pixelFormat = (MTLPixelFormat)key.rtv_format;
+	auto color_attachment = pd->colorAttachments()->object(0);
+	color_attachment->setPixelFormat((MTL::PixelFormat)key.rtv_format);
 
 	if (key.blend_key != 0) {
 		const uint8_t src_color = uint8_t(key.blend_key & 0xff);
 		const uint8_t dst_color = uint8_t((key.blend_key >> 8) & 0xff);
 		const uint8_t src_alpha = uint8_t((key.blend_key >> 16) & 0xff);
 		const uint8_t dst_alpha = uint8_t((key.blend_key >> 24) & 0xff);
-		color_attachment.blendingEnabled = YES;
-		color_attachment.sourceRGBBlendFactor = to_blend_factor(ruis::render::context::blend_factor(src_color));
-		color_attachment.destinationRGBBlendFactor = to_blend_factor(ruis::render::context::blend_factor(dst_color));
-		color_attachment.rgbBlendOperation = MTLBlendOperationAdd;
-		color_attachment.sourceAlphaBlendFactor = to_blend_factor(ruis::render::context::blend_factor(src_alpha));
-		color_attachment.destinationAlphaBlendFactor = to_blend_factor(ruis::render::context::blend_factor(dst_alpha));
-		color_attachment.alphaBlendOperation = MTLBlendOperationAdd;
+		color_attachment->setBlendingEnabled(true);
+		color_attachment->setSourceRGBBlendFactor(to_blend_factor(ruis::render::context::blend_factor(src_color)));
+		color_attachment->setDestinationRGBBlendFactor(to_blend_factor(ruis::render::context::blend_factor(dst_color)));
+		color_attachment->setRgbBlendOperation(MTL::BlendOperationAdd);
+		color_attachment->setSourceAlphaBlendFactor(to_blend_factor(ruis::render::context::blend_factor(src_alpha)));
+		color_attachment->setDestinationAlphaBlendFactor(to_blend_factor(ruis::render::context::blend_factor(dst_alpha)));
+		color_attachment->setAlphaBlendOperation(MTL::BlendOperationAdd);
 	} else {
-		color_attachment.blendingEnabled = NO;
+		color_attachment->setBlendingEnabled(false);
 	}
 
-	id<MTLRenderPipelineState> state = [device newRenderPipelineStateWithDescriptor:pd error:nil];
-	if (state == nil) {
-		throw std::runtime_error("metal::context::create_pipeline(): pipeline creation failed");
+	NS::Error* pipeline_error = nullptr;
+	auto state = NS::TransferPtr(device->newRenderPipelineState(pd.get(), &pipeline_error));
+	if (!state.get()) {
+		throw std::runtime_error(
+			"metal::context::create_pipeline(): pipeline creation failed: " +
+			(pipeline_error != nullptr ? std::string(pipeline_error->localizedDescription()->utf8String()) : "unknown error")
+		);
 	}
 	return state;
 }
 
-id<MTLRenderPipelineState> context::get_pipeline(const pipeline_key& key)
+NS::SharedPtr<MTL::RenderPipelineState> context::get_pipeline(const pipeline_key& key)
 {
 	auto it = this->m_pipeline_cache.find(key);
 	if (it != this->m_pipeline_cache.end()) {
@@ -257,16 +263,16 @@ uint32_t context::blend_key_bits() const
 		(factor_bits(this->m_dst_alpha_factor) << 24);
 }
 
-id<MTLDepthStencilState> context::ensure_depth_stencil_state()
+NS::SharedPtr<MTL::DepthStencilState> context::ensure_depth_stencil_state()
 {
-	if (this->m_depth_stencil_state != nil) {
+	if (this->m_depth_stencil_state.get() != nullptr) {
 		return this->m_depth_stencil_state;
 	}
 	auto& fac = static_cast<const ruis::render::metal::factory&>(this->fac());
-	MTLDepthStencilDescriptor* ds_desc = [MTLDepthStencilDescriptor new];
-	ds_desc.depthCompareFunction = MTLCompareFunctionLess;
-	ds_desc.depthWriteEnabled = YES;
-	this->m_depth_stencil_state = [fac.get_device() newDepthStencilStateWithDescriptor:ds_desc];
+	auto ds_desc = NS::TransferPtr(MTL::DepthStencilDescriptor::alloc()->init());
+	ds_desc->setDepthCompareFunction(MTL::CompareFunctionLess);
+	ds_desc->setDepthWriteEnabled(true);
+	this->m_depth_stencil_state = NS::TransferPtr(fac.get_device()->newDepthStencilState(ds_desc.get()));
 	return this->m_depth_stencil_state;
 }
 
@@ -288,81 +294,82 @@ void context::begin_frame_for(ruis::render::frame_buffer* fb)
 	auto& fac = static_cast<const ruis::render::metal::factory&>(this->fac());
 	auto queue = fac.get_queue();
 
-	id<MTLTexture> color_texture = nil;
-	id<MTLTexture> depth_texture = nil;
-	CAMetalLayer* layer = nil;
-	id<CAMetalDrawable> drawable = nil;
-	MTLPixelFormat color_format = MTLPixelFormatBGRA8Unorm;
+	MTL::Texture* color_texture = nullptr;
+	MTL::Texture* depth_texture = nullptr;
+	CA::MetalLayer* layer = nullptr;
+	CA::MetalDrawable* drawable = nullptr;
+	MTL::PixelFormat color_format = MTL::PixelFormatRGBA8Unorm;
 
 	if (fb != nullptr) {
 		auto& fb_color = static_cast<texture_2d&>(*fb->color);
-		color_texture = fb_color.texture;
+		color_texture = fb_color.texture.get();
 		color_format = fb_color.pixel_format;
 		if (fb->depth) {
 			auto& fb_depth = static_cast<texture_depth&>(*fb->depth);
-			depth_texture = fb_depth.texture;
+			depth_texture = fb_depth.texture.get();
 		}
 	} else {
 		layer = this->get_metal_layer();
-		if (layer == nil) {
+		if (layer == nullptr) {
 			throw std::runtime_error("metal::context::begin_frame_for(): no CAMetalLayer on the native window");
 		}
-		drawable = [layer nextDrawable];
-		if (drawable == nil) {
+		drawable = layer->nextDrawable();
+		if (drawable == nullptr) {
 			throw std::runtime_error("metal::context::begin_frame_for(): CAMetalLayer returned no drawable");
 		}
-		color_texture = drawable.texture;
-		color_format = layer.pixelFormat;
-		depth_texture = this->ensure_window_depth_texture(r4::vector2<uint32_t>(
-			uint32_t(layer.drawableSize.width),
-			uint32_t(layer.drawableSize.height)
+		color_texture = drawable->texture();
+		color_format = layer->pixelFormat();
+		auto depth = ensure_window_depth_texture(r4::vector2<uint32_t>(
+			uint32_t(layer->drawableSize().width),
+			uint32_t(layer->drawableSize().height)
 		));
+		depth_texture = depth.get();
 	}
 
 	auto& frame = this->m_frame_stack.emplace_back();
 	frame.fb = fb;
-	frame.command_buffer = [queue commandBuffer];
-	frame.encoder = nil;
+	frame.command_buffer = queue->commandBuffer();
+	frame.encoder = nullptr;
 	frame.layer = layer;
 	frame.drawable = drawable;
 	frame.color_texture = color_texture;
 	frame.depth_texture = depth_texture;
-	frame.color_format = color_format;
+	frame.color_format = static_cast<uint32_t>(color_format);
 
-	MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+	auto pass = NS::TransferPtr(MTL::RenderPassDescriptor::alloc()->init());
 
 	{
-		MTLRenderPassColorAttachmentDescriptor* att = [MTLRenderPassColorAttachmentDescriptor new];
-		att.texture = color_texture;
-		att.level = 0;
+		auto att = NS::TransferPtr(MTL::RenderPassColorAttachmentDescriptor::alloc()->init());
+		att->setTexture(color_texture);
+		att->setLevel(0);
 		if (clear_color) {
-			att.loadAction = MTLLoadActionClear;
-			att.clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
+			att->setLoadAction(MTL::LoadActionClear);
+			att->setClearColor(MTL::ClearColor(0.0, 0.0, 0.0, 0.0));
 		} else {
-			att.loadAction = MTLLoadActionLoad;
+			att->setLoadAction(MTL::LoadActionLoad);
 		}
-		att.storeAction = MTLStoreActionStore;
-		[pass.colorAttachments setObject:att atIndexedSubscript:0];
+		att->setStoreAction(MTL::StoreActionStore);
+		pass->colorAttachments()->setObject(att.get(), 0);
 	}
 
-	if (depth_texture != nil) {
-		MTLRenderPassDepthAttachmentDescriptor* depth_att = [MTLRenderPassDepthAttachmentDescriptor new];
-		depth_att.texture = depth_texture;
-		depth_att.level = 0;
+	if (depth_texture != nullptr) {
+		auto depth_att = NS::TransferPtr(MTL::RenderPassDepthAttachmentDescriptor::alloc()->init());
+		depth_att->setTexture(depth_texture);
+		depth_att->setLevel(0);
 		if (clear_depth) {
-			depth_att.loadAction = MTLLoadActionClear;
-			depth_att.clearDepth = 1.0;
+			depth_att->setLoadAction(MTL::LoadActionClear);
+			depth_att->setClearDepth(1.0);
 		} else {
-			depth_att.loadAction = MTLLoadActionLoad;
+			depth_att->setLoadAction(MTL::LoadActionLoad);
 		}
-		depth_att.storeAction = MTLStoreActionStore;
-		pass.depthAttachment = depth_att;
+		depth_att->setStoreAction(MTL::StoreActionStore);
+		pass->setDepthAttachment(depth_att.get());
 	}
 
-	frame.encoder = [frame.command_buffer renderCommandEncoderWithDescriptor:pass];
+	frame.encoder = frame.command_buffer->renderCommandEncoder(pass.get());
 }
 
-id<MTLRenderCommandEncoder> context::ensure_frame()
+MTL::RenderCommandEncoder* context::ensure_frame()
 {
 	auto* fb = this->get_framebuffer().get();
 	if (this->m_frame_stack.empty() || this->m_frame_stack.back().fb != fb) {
@@ -391,13 +398,13 @@ void context::teardown_frame()
 		return;
 	}
 	auto& frame = this->m_frame_stack.back();
-	if (frame.encoder != nil) {
-		[frame.encoder endEncoding];
-		frame.encoder = nil;
+	if (frame.encoder != nullptr) {
+		frame.encoder->endEncoding();
+		frame.encoder = nullptr;
 	}
-	if (frame.command_buffer != nil) {
-		[frame.command_buffer commit];
-		frame.command_buffer = nil;
+	if (frame.command_buffer != nullptr) {
+		frame.command_buffer->commit();
+		frame.command_buffer = nullptr;
 	}
 	this->m_frame_stack.pop_back();
 }
@@ -408,16 +415,16 @@ void context::flush_frame(bool present)
 		return;
 	}
 	auto& frame = this->m_frame_stack.back();
-	if (frame.encoder != nil) {
-		[frame.encoder endEncoding];
-		frame.encoder = nil;
+	if (frame.encoder != nullptr) {
+		frame.encoder->endEncoding();
+		frame.encoder = nullptr;
 	}
-	if (present && frame.layer != nil && frame.drawable != nil) {
-		[frame.command_buffer presentDrawable:frame.drawable];
+	if (present && frame.layer != nullptr && frame.drawable != nullptr) {
+		frame.command_buffer->presentDrawable(frame.drawable);
 	}
-	if (frame.command_buffer != nil) {
-		[frame.command_buffer commit];
-		frame.command_buffer = nil;
+	if (frame.command_buffer != nullptr) {
+		frame.command_buffer->commit();
+		frame.command_buffer = nullptr;
 	}
 	this->m_frame_stack.pop_back();
 }
@@ -441,51 +448,65 @@ void context::draw(
 	// viewport — always set per draw so the state matches the framework
 	auto vrect = this->m_viewport_rect;
 	if (vrect.d.x() > 0 && vrect.d.y() > 0) {
-		MTLViewport vp = { double(vrect.p.x()), double(vrect.p.y()), double(vrect.d.x()), double(vrect.d.y()), 0.0, 1.0 };
-		[encoder setViewport:vp];
+		MTL::Viewport vp{
+			double(vrect.p.x()), //
+			double(vrect.p.y()), //
+			double(vrect.d.x()), //
+			double(vrect.d.y()), //
+			0.0, //
+			1.0
+		};
+		encoder->setViewport(vp);
 	}
 
 	// scissor — when disabled, cover the whole viewport
 	auto sr = this->m_scissor_enabled ? this->m_scissor_rect : this->m_viewport_rect;
-	MTLScissorRect scissor = { NSUInteger(sr.p.x()), NSUInteger(sr.p.y()), NSUInteger(sr.d.x()), NSUInteger(sr.d.y()) };
-	[encoder setScissorRect:scissor];
+	MTL::ScissorRect scissor{
+		NS::UInteger(sr.p.x()), //
+		NS::UInteger(sr.p.y()), //
+		NS::UInteger(sr.d.x()), //
+		NS::UInteger(sr.d.y())
+	};
+	encoder->setScissorRect(scissor);
 
 	// bind vertex buffers — position buffer in slot 1, a1 in slot 2
 	auto& vb0 = static_cast<const vertex_buffer&>(va.buffers[0].get());
-	[encoder setVertexBuffer:vb0.buffer offset:0 atIndex:1];
+	encoder->setVertexBuffer(vb0.get_buffer(), 0, 1);
 	if (va.buffers.size() > 1 && kind != shader_kind::color) {
 		auto& vb1 = static_cast<const vertex_buffer&>(va.buffers[1].get());
-		[encoder setVertexBuffer:vb1.buffer offset:0 atIndex:2];
+		encoder->setVertexBuffer(vb1.get_buffer(), 0, 2);
 	}
 
 	// bind the index buffer
 	auto& ib = static_cast<const ruis::render::metal::index_buffer&>(va.indices.get());
-	id<MTLBuffer> index_buffer = ib.buffer;
-	size_t index_count = ib.count;
-	[encoder setVertexBuffer:index_buffer offset:0 atIndex:3];
+	auto index_buffer = ib.get_buffer();
+	auto index_count = ib.count;
+	encoder->setVertexBuffer(index_buffer, 0, 3);
 
 	// uniforms — vertex buffer slot 0, fragment buffer slot 0
-	[encoder setVertexBytes:uniforms length:sizeof(uniforms_struct) atIndex:0];
-	[encoder setFragmentBytes:uniforms length:sizeof(uniforms_struct) atIndex:0];
+	encoder->setVertexBytes(uniforms, sizeof(uniforms_struct), 0);
+	encoder->setFragmentBytes(uniforms, sizeof(uniforms_struct), 0);
 
 	// texture + sampler
 	if (texture != nullptr) {
-		[encoder setFragmentTexture:texture->texture atIndex:0];
-		[encoder setFragmentSamplerState:texture->sampler atIndex:0];
+		encoder->setFragmentTexture(texture->texture.get(), 0);
+		encoder->setFragmentSamplerState(texture->sampler.get(), 0);
 	}
 
-	[encoder setRenderPipelineState:pipeline];
+	encoder->setRenderPipelineState(pipeline.get());
 	if (this->m_depth_enabled) {
-		[encoder setDepthStencilState:this->ensure_depth_stencil_state()];
+		encoder->setDepthStencilState(this->ensure_depth_stencil_state().get());
 	}
 
 	auto mode = va.rendering_mode;
 	auto topology = topology_for(mode);
 
-	[encoder drawPrimitives:topology
-		vertexStart:0
-		vertexCount:(NSUInteger)index_count
-		instanceCount:1];
+	encoder->drawPrimitives(
+		topology, //
+		0, //
+		NS::UInteger(index_count), //
+		1 //
+	);
 }
 
 // =============================================================================

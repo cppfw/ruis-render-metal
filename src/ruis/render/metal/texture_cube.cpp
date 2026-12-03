@@ -34,30 +34,26 @@ texture_cube::texture_cube(
 {
 	auto& fac = static_cast<const ruis::render::metal::factory&>(factory.get());
 
-	auto device = fac.get_device();
+	auto* device = fac.get_device();
 	auto pixel_format = to_pixel_format(faces.front().type);
 	auto size = faces.front().dims.x();
-	auto descriptor = [MTLTextureDescriptor textureCubeDescriptorWithPixelFormat:pixel_format
-		size:size
-		mipmapped:NO];
-	descriptor.usage = MTLTextureUsageShaderRead;
-	this->texture = [device newTextureWithDescriptor:descriptor];
+	auto descriptor = NS::RetainPtr(MTL::TextureDescriptor::textureCubeDescriptor(pixel_format, size, false));
+	descriptor->setUsage(MTL::TextureUsageShaderRead);
+	this->texture = NS::TransferPtr(device->newTexture(descriptor.get()));
 
-	auto bytes_per_row = (NSUInteger)size * 4;
+	auto bytes_per_row = size * 4;
 	for (size_t face_idx = 0; face_idx < num_cube_faces; ++face_idx) {
 		auto& face = faces[face_idx];
 		auto rgba = to_rgba8(face.type, face.data, face.dims);
-		auto region = MTLRegionMake2D(
-			0, 0, //
-			(NSUInteger)size,
-			(NSUInteger)size
+		auto region = MTL::Region::Make2D(0, 0, size, size);
+		this->texture.get()->replaceRegion(
+			region, //
+			0, // mipmap level
+			face_idx, // slice
+			rgba.data(), // bytes
+			bytes_per_row, // bytes per row
+			size * bytes_per_row // bytes per image
 		);
-		[this->texture replaceRegion:region
-			mipmapLevel:0
-			slice:face_idx
-			withBytes:rgba.data()
-			bytesPerRow:bytes_per_row
-			bytesPerImage:(size_t)size * bytes_per_row];
 	}
 }
 

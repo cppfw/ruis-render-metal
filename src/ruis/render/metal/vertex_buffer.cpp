@@ -43,11 +43,9 @@ vertex_buffer::vertex_buffer(const utki::shared_ref<const ruis::render::factory>
 	}
 
 	auto byte_size = flat.size() * sizeof(float);
-	auto buf = [fac.get_device() newBufferWithLength:byte_size
-		options:MTLResourceStorageModeShared];
-	std::memcpy(buf.contents, flat.data(), byte_size);
+	this->buffer = NS::TransferPtr(fac.get_device()->newBuffer(byte_size, MTL::ResourceStorageModeShared));
+	std::memcpy(this->buffer.get()->contents(), flat.data(), byte_size);
 	this->byte_size_ = byte_size;
-	this->buffer = buf;
 }
 
 vertex_buffer::vertex_buffer(const utki::shared_ref<const ruis::render::factory>& factory, const r4::vector3<float>* data, size_t size) :
@@ -64,11 +62,9 @@ vertex_buffer::vertex_buffer(const utki::shared_ref<const ruis::render::factory>
 	}
 
 	auto byte_size = flat.size() * sizeof(float);
-	auto buf = [fac.get_device() newBufferWithLength:byte_size
-		options:MTLResourceStorageModeShared];
-	std::memcpy(buf.contents, flat.data(), byte_size);
+	this->buffer = NS::TransferPtr(fac.get_device()->newBuffer(byte_size, MTL::ResourceStorageModeShared));
+	std::memcpy(this->buffer.get()->contents(), flat.data(), byte_size);
 	this->byte_size_ = byte_size;
-	this->buffer = buf;
 }
 
 vertex_buffer::vertex_buffer(const utki::shared_ref<const ruis::render::factory>& factory, const r4::vector2<float>* data, size_t size) :
@@ -85,11 +81,9 @@ vertex_buffer::vertex_buffer(const utki::shared_ref<const ruis::render::factory>
 	}
 
 	auto byte_size = flat.size() * sizeof(float);
-	auto buf = [fac.get_device() newBufferWithLength:byte_size
-		options:MTLResourceStorageModeShared];
-	std::memcpy(buf.contents, flat.data(), byte_size);
+	this->buffer = NS::TransferPtr(fac.get_device()->newBuffer(byte_size, MTL::ResourceStorageModeShared));
+	std::memcpy(this->buffer.get()->contents(), flat.data(), byte_size);
 	this->byte_size_ = byte_size;
-	this->buffer = buf;
 }
 
 vertex_buffer::vertex_buffer(const utki::shared_ref<const ruis::render::factory>& factory, const float* data, size_t size) :
@@ -104,9 +98,7 @@ vertex_buffer::vertex_buffer(const utki::shared_ref<const ruis::render::factory>
 	}
 
 	auto byte_size = flat.size() * sizeof(float);
-	auto buf = [fac.get_device() newBufferWithLength:byte_size
-		options:MTLResourceStorageModeShared];
-	std::memcpy(buf.contents, flat.data(), byte_size);
+	this->buffer = NS::TransferPtr(fac.get_device()->newBuffer(byte_size, MTL::ResourceStorageModeShared));
+	std::memcpy(this->buffer.get()->contents(), flat.data(), byte_size);
 	this->byte_size_ = byte_size;
-	this->buffer = buf;
 }

@@ -21,9 +21,9 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
-#include <Metal/Metal.h>
+#include <Metal/Metal.hpp>
 
-// Metal headers pull in <assert.h>; the utki headers below need the
+// metal-cpp headers pull in <assert.h>; the utki headers below need the
 // assert macro undefined so utki::assert() resolves to the function, not the macro.
 #undef assert
 
@@ -41,9 +41,9 @@ namespace ruis::render::metal {
 
 // All 8-bit images are normalized to RGBA8 before upload, so this is always
 // RGBA8Unorm.
-inline MTLPixelFormat to_pixel_format(rasterimage::format /*format*/)
+inline MTL::PixelFormat to_pixel_format(rasterimage::format /*format*/)
 {
-	return MTLPixelFormatRGBA8Unorm;
+	return MTL::PixelFormatRGBA8Unorm;
 }
 
 // Converts any 8-bit raster image format to RGBA8 data.
@@ -96,41 +96,41 @@ inline std::vector<uint8_t> to_rgba8(
 	return rgba;
 }
 
-inline MTLSamplerMinMagFilter to_sampler_filter(texture_2d::filter filter)
+inline MTL::SamplerMinMagFilter to_sampler_filter(ruis::render::texture_2d::filter filter)
 {
 	switch (filter) {
-	case texture_2d::filter::nearest:
-		return MTLSamplerMinMagFilterNearest;
-	case texture_2d::filter::linear:
-		return MTLSamplerMinMagFilterLinear;
+	case ruis::render::texture_2d::filter::nearest:
+		return MTL::SamplerMinMagFilterNearest;
+	case ruis::render::texture_2d::filter::linear:
+		return MTL::SamplerMinMagFilterLinear;
 	default:
 		throw std::logic_error("to_sampler_filter: unsupported sampler filter");
 	}
 }
 
-inline MTLBlendFactor to_blend_factor(ruis::render::context::blend_factor factor)
+inline MTL::BlendFactor to_blend_factor(ruis::render::context::blend_factor factor)
 {
 	switch (factor) {
 	case ruis::render::context::blend_factor::zero:
-		return MTLBlendFactorZero;
+		return MTL::BlendFactorZero;
 	case ruis::render::context::blend_factor::one:
-		return MTLBlendFactorOne;
+		return MTL::BlendFactorOne;
 	case ruis::render::context::blend_factor::src_color:
-		return MTLBlendFactorSourceColor;
+		return MTL::BlendFactorSourceColor;
 	case ruis::render::context::blend_factor::one_minus_src_color:
-		return MTLBlendFactorOneMinusSourceColor;
+		return MTL::BlendFactorOneMinusSourceColor;
 	case ruis::render::context::blend_factor::dst_color:
-		return MTLBlendFactorDestinationColor;
+		return MTL::BlendFactorDestinationColor;
 	case ruis::render::context::blend_factor::one_minus_dst_color:
-		return MTLBlendFactorOneMinusDestinationColor;
+		return MTL::BlendFactorOneMinusDestinationColor;
 	case ruis::render::context::blend_factor::src_alpha:
-		return MTLBlendFactorSourceAlpha;
+		return MTL::BlendFactorSourceAlpha;
 	case ruis::render::context::blend_factor::one_minus_src_alpha:
-		return MTLBlendFactorOneMinusSourceAlpha;
+		return MTL::BlendFactorOneMinusSourceAlpha;
 	case ruis::render::context::blend_factor::dst_alpha:
-		return MTLBlendFactorDestinationAlpha;
+		return MTL::BlendFactorDestinationAlpha;
 	case ruis::render::context::blend_factor::one_minus_dst_alpha:
-		return MTLBlendFactorOneMinusDestinationAlpha;
+		return MTL::BlendFactorOneMinusDestinationAlpha;
 	case ruis::render::context::blend_factor::constant_color:
 	case ruis::render::context::blend_factor::one_minus_constant_color:
 	case ruis::render::context::blend_factor::constant_alpha:
@@ -139,19 +139,19 @@ inline MTLBlendFactor to_blend_factor(ruis::render::context::blend_factor factor
 		// (the ruis widget system never uses these factors).
 		throw std::logic_error("to_blend_factor: unsupported constant blend factor");
 	case ruis::render::context::blend_factor::src_alpha_saturate:
-		return MTLBlendFactorSourceAlphaSaturated;
+		return MTL::BlendFactorSourceAlphaSaturated;
 	default:
 		throw std::logic_error("to_blend_factor: unsupported blend factor");
 	}
 }
 
-inline MTLPrimitiveType to_primitive_type(ruis::render::vertex_array::mode mode)
+inline MTL::PrimitiveType to_primitive_type(ruis::render::vertex_array::mode mode)
 {
 	switch (mode) {
 	case ruis::render::vertex_array::mode::triangles:
-		return MTLPrimitiveTypeTriangle;
+		return MTL::PrimitiveTypeTriangle;
 	case ruis::render::vertex_array::mode::triangle_strip:
-		return MTLPrimitiveTypeTriangleStrip;
+		return MTL::PrimitiveTypeTriangleStrip;
 	case ruis::render::vertex_array::mode::line_loop:
 		throw std::logic_error("to_primitive_type: line_loop is not supported by Metal");
 	case ruis::render::vertex_array::mode::triangle_fan:

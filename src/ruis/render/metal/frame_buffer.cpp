@@ -21,6 +21,8 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 #include "frame_buffer.hpp"
 
+#include "factory.hpp"
+
 #include "context.hpp"
 #include "texture_2d.hpp"
 
@@ -58,26 +60,27 @@ rasterimage::image_variant frame_buffer::get_color_pixels()
 
 	auto& fac = static_cast<const ruis::render::metal::factory&>(this->rendering_context.get().fac());
 
-	auto buffer = [fac.get_device() newBufferWithLength:total_bytes
-		options:MTLResourceStorageModeShared];
+	auto buffer = NS::TransferPtr(fac.get_device()->newBuffer(total_bytes, MTL::ResourceStorageModeShared));
 
 	auto queue = fac.get_queue();
-	id<MTLCommandBuffer> command_buffer = [queue commandBuffer];
-	id<MTLBlitCommandEncoder> blit_encoder = [command_buffer blitCommandEncoder];
-	[blit_encoder copyFromTexture:fb_color.texture
-		sourceSlice:0
-		sourceLevel:0
-		sourceOrigin:MTLOriginMake(0, 0, 0)
-		sourceSize:MTLSizeMake(width, height, 1)
-		toBuffer:buffer
-		destinationOffset:0
-		destinationBytesPerRow:row_pitch
-		destinationBytesPerImage:row_pitch * height];
-	[blit_encoder endEncoding];
-	[command_buffer commit];
-	[command_buffer waitUntilCompleted];
+	auto command_buffer = queue->commandBuffer();
+	auto blit_encoder = command_buffer->blitCommandEncoder();
+	blit_encoder->copyFromTexture(
+		fb_color.texture.get(), // source texture
+		0, // slice
+		0, // level
+		MTL::Origin::Make(0, 0, 0), // source origin
+		MTL::Size::Make(width, height, 1), // source size
+		buffer.get(), // destination buffer
+		0, // destination offset
+		row_pitch, // destination bytes per row
+		row_pitch * height // destination bytes per image
+	);
+	blit_encoder->endEncoding();
+	command_buffer->commit();
+	command_buffer->waitUntilCompleted();
 
-	auto* data = static_cast<uint8_t*>(buffer.contents);
+	auto* data = static_cast<uint8_t*>(buffer.get()->contents());
 	auto im = rasterimage::image<uint8_t, 4>::make(this->dims(), data);
 	// NOTE: do NOT flip_vertical() here. Unlike OpenGL (readback origin at bottom),
 	// Metal blit returns rows top-down, which is the image convention.

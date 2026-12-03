@@ -47,16 +47,13 @@ texture_2d::texture_2d(
 	const auto pixel_format = to_pixel_format(type);
 	this->pixel_format = pixel_format;
 
-	id<MTLDevice> device = fac.get_device();
+	auto* device = fac.get_device();
 
 	// the descriptor
-	MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:pixel_format
-		width:(NSUInteger)width
-		height:(NSUInteger)height
-		mipmapped:NO];
-	descriptor.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+	auto descriptor = NS::RetainPtr(MTL::TextureDescriptor::texture2DDescriptor(pixel_format, width, height, false));
+	descriptor->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageRenderTarget);
 
-	this->texture = [device newTextureWithDescriptor:descriptor];
+	this->texture = NS::TransferPtr(device->newTexture(descriptor.get()));
 
 	if (data.size() > 0) {
 		auto rgba = to_rgba8(type, data, dims);
@@ -65,42 +62,43 @@ texture_2d::texture_2d(
 		constexpr auto bytes_per_row = 4;
 		auto row_pitch = width * bytes_per_row;
 		auto total_bytes = row_pitch * height;
-		auto buffer = [device newBufferWithLength:total_bytes
-		options:MTLResourceStorageModeShared];
-		std::memcpy(buffer.contents, rgba.data(), total_bytes);
+		auto buffer = NS::TransferPtr(device->newBuffer(total_bytes, MTL::ResourceStorageModeShared));
+		std::memcpy(buffer.get()->contents(), rgba.data(), total_bytes);
 
-		id<MTLCommandQueue> queue = fac.get_queue();
-		id<MTLCommandBuffer> command_buffer = [queue commandBuffer];
-		id<MTLBlitCommandEncoder> blit_encoder = [command_buffer blitCommandEncoder];
-		[blit_encoder copyFromBuffer:buffer
-			sourceOffset:0
-			sourceBytesPerRow:row_pitch
-			sourceBytesPerImage:row_pitch * height
-			sourceSize:MTLSizeMake(width, height, 1)
-			toTexture:this->texture
-			destinationSlice:0
-			destinationLevel:0
-			destinationOrigin:MTLOriginMake(0, 0, 0)];
-		[blit_encoder endEncoding];
-		[command_buffer commit];
-		[command_buffer waitUntilCompleted];
+		auto queue = fac.get_queue();
+		auto command_buffer = queue->commandBuffer();
+		auto blit_encoder = command_buffer->blitCommandEncoder();
+		blit_encoder->copyFromBuffer(
+			buffer.get(), //
+			0, // byte offset
+			row_pitch, // bytes per row
+			row_pitch * height, // bytes per image
+			MTL::Size::Make(width, height, 1), // source size
+			this->texture.get(), // destination texture
+			0, // slice
+			0, // level
+			MTL::Origin::Make(0, 0, 0) // destination origin
+		);
+		blit_encoder->endEncoding();
+		command_buffer->commit();
+		command_buffer->waitUntilCompleted();
 	}
 
 	// the sampler
-	MTLSamplerDescriptor* sampler_descriptor = [MTLSamplerDescriptor new];
-	sampler_descriptor.minFilter = MTLSamplerMinMagFilterLinear;
-	sampler_descriptor.magFilter = to_sampler_filter(params.mag_filter);
-	sampler_descriptor.mipFilter = MTLSamplerMipFilterNotMipmapped;
-	sampler_descriptor.sAddressMode = MTLSamplerAddressModeClampToEdge;
-	sampler_descriptor.tAddressMode = MTLSamplerAddressModeClampToEdge;
+	auto sampler_descriptor = NS::TransferPtr(MTL::SamplerDescriptor::alloc()->init());
+	sampler_descriptor->setMinFilter(MTL::SamplerMinMagFilterLinear);
+	sampler_descriptor->setMagFilter(to_sampler_filter(params.mag_filter));
+	sampler_descriptor->setMipFilter(MTL::SamplerMipFilterNotMipmapped);
+	sampler_descriptor->setSAddressMode(MTL::SamplerAddressModeClampToEdge);
+	sampler_descriptor->setTAddressMode(MTL::SamplerAddressModeClampToEdge);
 
-	this->sampler = [device newSamplerStateWithDescriptor:sampler_descriptor];
+	this->sampler = NS::TransferPtr(device->newSamplerState(sampler_descriptor.get()));
 }
 
-void texture_2d::bind(id<MTLRenderCommandEncoder> encoder) const
+void texture_2d::bind(MTL::RenderCommandEncoder* encoder) const
 {
-	[encoder setFragmentTexture:this->texture atIndex:0];
-	[encoder setFragmentSamplerState:this->sampler atIndex:0];
+	encoder->setFragmentTexture(this->texture.get(), 0);
+	encoder->setFragmentSamplerState(this->sampler.get(), 0);
 }
 
 } // namespace ruis::render::metal

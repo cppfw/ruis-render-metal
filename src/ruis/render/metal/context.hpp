@@ -21,33 +21,65 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
-#include <Metal/Metal.h>
-#include <QuartzCore/QuartzCore.h>
+#include <Metal/Metal.hpp>
 
-// Metal/QuartzCore pulls in <assert.h>; the utki headers below need the
+// Metal headers pull in <assert.h>; the utki headers below need the
 // assert macro undefined so utki::assert() resolves to the function, not the macro.
 #undef assert
 
 #include <r4/rectangle.hpp>
 #include <r4/vector.hpp>
+#include <QuartzCore/QuartzCore.hpp>
+
 #include <ruis/render/context.hpp>
 #include <ruis/render/frame_buffer.hpp>
-#include <ruis/render/native_window.hpp>
 #include <ruis/render/texture_2d.hpp>
 #include <ruis/render/texture_depth.hpp>
 #include <utki/shared.hpp>
+
+#include "surface.hpp"
 
 #include <memory>
 #include <unordered_map>
 #include <vector>
 
-#include "factory.hpp"
-#include "frame_buffer.hpp"
-#include "metal.hpp"
-#include "shader_base.hpp"
-#include "vertex_array.hpp"
+namespace CA { class MetalLayer; class MetalDrawable; }
+namespace MTL {
+class Device;
+class CommandQueue;
+class Library;
+class Function;
+class CommandBuffer;
+class BlitCommandEncoder;
+class RenderCommandEncoder;
+class RenderPipelineState;
+class DepthStencilState;
+class Texture;
+class RenderPipelineDescriptor;
+class RenderPipelineColorAttachmentDescriptor;
+class RenderPassDescriptor;
+class RenderPassColorAttachmentDescriptor;
+class RenderPassDepthAttachmentDescriptor;
+class DepthStencilDescriptor;
+class TextureDescriptor;
+class SamplerDescriptor;
+class Buffer;
+} // namespace MTL
 
 namespace ruis::render::metal {
+
+class factory;
+class frame_buffer;
+class texture_2d;
+class texture_depth;
+class index_buffer;
+class vertex_buffer;
+class vertex_array;
+
+// the shader kinds supported by the Metal renderer (see shader_base.hpp)
+enum class shader_kind : uint8_t;
+struct uniforms_struct;
+
 
 // a cache key for pipeline states
 struct pipeline_key {
@@ -88,15 +120,15 @@ struct pipeline_key_hash {
 struct active_frame {
 	// the frame buffer being drawn into (nullptr = window)
 	ruis::render::frame_buffer* fb = nullptr;
-	id<MTLCommandBuffer> command_buffer = nil;
-	id<MTLRenderCommandEncoder> encoder = nil;
+	MTL::CommandBuffer* command_buffer = nullptr;
+	MTL::RenderCommandEncoder* encoder = nullptr;
 	// the CAMetalLayer (for window rendering)
-	CAMetalLayer* layer = nil;
-	id<CAMetalDrawable> drawable = nil;
-	// the color texture/format being drawn into
-	id<MTLTexture> color_texture = nil;
-	id<MTLTexture> depth_texture = nil;
-	MTLPixelFormat color_format = MTLPixelFormatInvalid;
+	CA::MetalLayer* layer = nullptr;
+	CA::MetalDrawable* drawable = nullptr;
+	// the color texture being drawn into
+	MTL::Texture* color_texture = nullptr;
+	MTL::Texture* depth_texture = nullptr;
+	uint32_t color_format = 0;
 };
 
 // per-framebuffer pending clear requests. The requests are stored relative to
@@ -118,9 +150,9 @@ class context : public ruis::render::context
 	std::vector<active_frame> m_frame_stack;
 
 	// per-context pipeline state cache
-	std::unordered_map<pipeline_key, id<MTLRenderPipelineState>, pipeline_key_hash> m_pipeline_cache;
+	std::unordered_map<pipeline_key, NS::SharedPtr<MTL::RenderPipelineState>, pipeline_key_hash> m_pipeline_cache;
 
-	id<MTLDepthStencilState> m_depth_stencil_state = nil;
+	NS::SharedPtr<MTL::DepthStencilState> m_depth_stencil_state;
 	bool m_blend_enabled = false;
 	bool m_depth_enabled = true;
 	bool m_scissor_enabled = false;
@@ -138,27 +170,30 @@ class context : public ruis::render::context
 
 	// cached depth texture for window frames (recreated when dims change)
 	r4::vector2<uint32_t> m_window_depth_dims{};
-	id<MTLTexture> m_window_depth_texture = nil;
+	NS::SharedPtr<MTL::Texture> m_window_depth_texture;
 
-	CAMetalLayer* get_metal_layer() const noexcept;
+	// the surface (window's CAMetalLayer + shared device) - owned by the glue
+	utki::shared_ref<const surface> m_surface;
 
-	id<MTLTexture> ensure_window_depth_texture(const r4::vector2<uint32_t>& dims);
+	CA::MetalLayer* get_metal_layer() const noexcept;
+
+	NS::SharedPtr<MTL::Texture> ensure_window_depth_texture(const r4::vector2<uint32_t>& dims);
 
 	void begin_frame_for(ruis::render::frame_buffer* fb);
-	id<MTLRenderCommandEncoder> ensure_frame();
+	MTL::RenderCommandEncoder* ensure_frame();
 	void teardown_frame();
 	void flush_frame(bool present);
 
-	id<MTLDepthStencilState> ensure_depth_stencil_state();
-	id<MTLRenderPipelineState> get_pipeline(const pipeline_key& key);
+	NS::SharedPtr<MTL::DepthStencilState> ensure_depth_stencil_state();
+	NS::SharedPtr<MTL::RenderPipelineState> get_pipeline(const pipeline_key& key);
 	pipeline_key make_key(const ruis::render::vertex_array& va, shader_kind kind) const;
 	uint32_t blend_key_bits() const;
-
 
 public:
 	context(
 		utki::shared_ref<ruis::render::native_window> native_window, //
-		utki::shared_ref<const ruis::render::factory> render_factory
+		utki::shared_ref<const surface> surface, //
+		const utki::shared_ref<const ruis::render::factory>& factory
 	);
 
 	context(const context&) = delete;

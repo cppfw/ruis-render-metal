@@ -21,7 +21,7 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
-#include <Metal/Metal.h>
+#include <Metal/Metal.hpp>
 
 // Metal headers pull in <assert.h>; the utki headers below need the
 // assert macro undefined so utki::assert() resolves to the function, not the macro.
@@ -33,7 +33,9 @@ namespace ruis::render::metal {
 class texture_depth : public ruis::render::texture_depth
 {
 public:
-	id<MTLTexture> texture = nil;
+	NS::SharedPtr<MTL::Texture> texture;
+
+	MTL::Texture* get_texture() const noexcept { return this->texture.get(); }
 
 	texture_depth(
 		const utki::shared_ref<const ruis::render::factory>& factory, //

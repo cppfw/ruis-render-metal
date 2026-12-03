@@ -33,14 +33,12 @@ index_buffer::index_buffer(
 ) :
 	ruis::render::index_buffer(factory),
 	count(data.size()),
-	index_type(MTLIndexTypeUInt32)
+	index_type(MTL::IndexTypeUInt32)
 {
 	auto& fac = static_cast<const ruis::render::metal::factory&>(factory.get());
 	auto byte_size = data.size() * sizeof(uint32_t);
-	auto buf = [fac.get_device() newBufferWithLength:byte_size
-		options:MTLResourceStorageModeShared];
-	std::memcpy(buf.contents, data.data(), byte_size);
-	this->buffer = buf;
+	this->buffer = NS::TransferPtr(fac.get_device()->newBuffer(byte_size, MTL::ResourceStorageModeShared));
+	std::memcpy(this->buffer.get()->contents(), data.data(), byte_size);
 }
 
 index_buffer::index_buffer(
@@ -49,7 +47,7 @@ index_buffer::index_buffer(
 ) :
 	ruis::render::index_buffer(factory),
 	count(data.size()),
-	index_type(MTLIndexTypeUInt32)
+	index_type(MTL::IndexTypeUInt32)
 {
 	std::vector<uint32_t> indices;
 	indices.reserve(data.size());
@@ -59,8 +57,6 @@ index_buffer::index_buffer(
 
 	auto& fac = static_cast<const ruis::render::metal::factory&>(factory.get());
 	auto byte_size = indices.size() * sizeof(uint32_t);
-	auto buf = [fac.get_device() newBufferWithLength:byte_size
-		options:MTLResourceStorageModeShared];
-	std::memcpy(buf.contents, indices.data(), byte_size);
-	this->buffer = buf;
+	this->buffer = NS::TransferPtr(fac.get_device()->newBuffer(byte_size, MTL::ResourceStorageModeShared));
+	std::memcpy(this->buffer.get()->contents(), indices.data(), byte_size);
 }

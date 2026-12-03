@@ -21,7 +21,7 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
-#include <Metal/Metal.h>
+#include <Metal/Metal.hpp>
 
 // Metal headers pull in <assert.h>; the utki headers below need the
 // assert macro undefined so utki::assert() resolves to the function, not the macro.
@@ -36,9 +36,11 @@ namespace ruis::render::metal {
 class index_buffer : public ruis::render::index_buffer
 {
 public:
-	id<MTLBuffer> buffer = nil;
+	NS::SharedPtr<MTL::Buffer> buffer;
+
+	MTL::Buffer* get_buffer() const noexcept { return this->buffer.get(); }
 	size_t count = 0;
-	MTLIndexType index_type = MTLIndexTypeUInt32;
+	MTL::IndexType index_type = MTL::IndexTypeUInt32;
 
 	index_buffer(
 		const utki::shared_ref<const ruis::render::factory>& factory, //
