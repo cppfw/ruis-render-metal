@@ -25,6 +25,8 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 // assert macro undefined so utki::assert() resolves to the function, not the macro.
 #undef assert
 
+#include <utki/shared.hpp>
+
 namespace CA {
 class MetalLayer;
 } // namespace CA
@@ -32,6 +34,10 @@ class MetalLayer;
 namespace MTL {
 class Device;
 } // namespace MTL
+
+namespace ruis::render {
+class native_window;
+} // namespace ruis::render
 
 namespace ruis::render::metal {
 
@@ -56,10 +62,16 @@ public:
 	/**
 	 * @brief Create a surface provider for the given window.
 	 * @param factory - the shared factory (owns the Metal device and queue).
+	 * @param window - the window the surface belongs to. Keeps the window
+	 *                 (and thus the MetalLayer) alive as long as the surface.
 	 * @param layer - the CA::MetalLayer of the window, owned by the window view.
 	 *                Must not be nullptr.
 	 */
-	surface(const factory& factory, CA::MetalLayer* layer);
+	surface(
+		const factory& factory, //
+		const utki::shared_ref<ruis::render::native_window>& window, //
+		CA::MetalLayer* layer
+	);
 
 	surface(const surface&) = delete;
 	surface& operator=(const surface&) = delete;
@@ -83,6 +95,7 @@ public:
 
 private:
 	const factory& factory_;
+	const utki::shared_ref<ruis::render::native_window> window_;
 	CA::MetalLayer* layer_;
 };
 

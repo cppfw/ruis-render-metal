@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.30)
 set(name ruis-render-metal)
 project(${name})
 
-# No Metal renderer for non-Apple platforms.
+# No Metal renderer for non-Apple platforms (macOS and iOS only).
 # NOTE: this check should go after project() declaration because IOS/APPLE variables are initialized only then.
 if(NOT APPLE)
     return()
@@ -20,8 +20,6 @@ myci_add_source_files(srcs
     DIRECTORY
         ../../src/${dir_name}
     RECURSIVE
-    PATTERNS
-        "*.cpp" "*.hpp"
 )
 
 myci_declare_library(${name}

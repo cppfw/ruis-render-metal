@@ -25,8 +25,13 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 namespace ruis::render::metal {
 
-surface::surface(const factory& factory, CA::MetalLayer* layer) :
+surface::surface(
+	const factory& factory, //
+	const utki::shared_ref<ruis::render::native_window>& window, //
+	CA::MetalLayer* layer
+) :
 	factory_(factory),
+	window_(window),
 	layer_(layer)
 {
 	if (this->layer_ == nullptr) {
