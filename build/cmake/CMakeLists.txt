@@ -26,10 +26,10 @@ myci_declare_library(${name}
     SOURCES
         ${srcs}
     PRIVATE_INCLUDE_DIRECTORIES
-        ../../vendor/metal-cpp
+        ../../src_deps/metal-cpp
     PUBLIC_INCLUDE_DIRECTORIES
         ../../src
-        ../../vendor/metal-cpp
+        ../../src_deps/metal-cpp
     INSTALL_INCLUDE_DIRECTORIES
         ../../src/${dir_name}
     DEPENDENCIES
