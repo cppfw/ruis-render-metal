@@ -25,6 +25,8 @@ myci_add_source_files(srcs
 myci_declare_library(${name}
     SOURCES
         ${srcs}
+    PRIVATE_INCLUDE_DIRECTORIES
+        ../../src_deps/metal-cpp
     PUBLIC_INCLUDE_DIRECTORIES
         ../../src
         ../../src_deps/metal-cpp
