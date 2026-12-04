@@ -22,14 +22,21 @@ myci_add_source_files(srcs
     RECURSIVE
 )
 
+# declare the metal-cpp library (header-only, vendored third-party)
+myci_declare_library(metal-cpp
+    PUBLIC_INCLUDE_DIRECTORIES
+        ../../src_deps/metal-cpp
+    INSTALL_INCLUDE_DIRECTORIES
+        ../../src_deps/metal-cpp/
+    NO_EXPORT
+    NO_FORMAT
+)
+
 myci_declare_library(${name}
     SOURCES
         ${srcs}
-    PRIVATE_INCLUDE_DIRECTORIES
-        ../../src_deps/metal-cpp
     PUBLIC_INCLUDE_DIRECTORIES
         ../../src
-        ../../src_deps/metal-cpp
     INSTALL_INCLUDE_DIRECTORIES
         ../../src/${dir_name}
     DEPENDENCIES
@@ -37,6 +44,15 @@ myci_declare_library(${name}
         r4
         utki
         ruis
+        ${PROJECT_NAME}::metal-cpp
+    NO_EXPORT
+)
+
+# export both libraries
+myci_export(
+    TARGETS
+        ${PROJECT_NAME}
+        metal-cpp
 )
 
 target_link_libraries(${name} PUBLIC
