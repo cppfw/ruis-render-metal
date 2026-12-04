@@ -1,0 +1,33 @@
+{
+    "default-registry": {
+      "kind": "git",
+      "baseline": "9b5cb8e554487f3edb5d50b80188883846f81e14",
+      "repository": "https://github.com/microsoft/vcpkg"
+    },
+    "registries": [
+      {
+        "kind": "git",
+        "repository": "https://github.com/cppfw/vcpkg-repo/",
+        "baseline": "effb933e97930ab4aca8880a9490db4948f25029",
+        "reference": "main",
+        "packages": [
+          "myci",
+          "utki",
+          "fsif",
+          "ruis",
+          "r4",
+          "rasterimage",
+          "svgren",
+          "svgdom",
+          "agg",
+          "cssom",
+          "mikroxml",
+          "tml",
+          "veg"
+        ]
+      }
+    ],
+    "overlay-ports": [
+      "../overlay"
+    ]
+  }
