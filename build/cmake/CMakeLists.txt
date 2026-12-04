@@ -55,7 +55,11 @@ myci_export(
         metal-cpp
 )
 
+# Foundation is linked because the vendored metal-cpp headers pull in the
+# Objective-C Foundation interop (NSBundle/NSProcessInfo/...), which consumers
+# of the static library need to resolve at link time.
 target_link_libraries(${name} PUBLIC
     "-framework Metal"
     "-framework QuartzCore"
+    "-framework Foundation"
 )
