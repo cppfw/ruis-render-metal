@@ -521,10 +521,15 @@ void context::set_framebuffer_internal(ruis::render::frame_buffer* fb)
 		this->teardown_frame();
 	}
 
-	// ensure the frame for the target frame buffer is on top
-	if (fb != nullptr || !this->frame_stack.empty()) {
-		this->ensure_frame();
-	}
+	// Do NOT begin the frame for the target frame buffer here. Frames are
+	// created lazily by the draw call via ensure_frame(), and ensure_frame()
+	// decides which frame to begin by reading cur_fb. cur_fb is only updated
+	// by set_framebuffer() AFTER set_framebuffer_internal() returns, so an
+	// ensure_frame() here would see the stale (previous) cur_fb and begin a
+	// duplicate, wrong frame -- leaking render passes and corrupting the frame
+	// that gets presented. Tearing down the non-window frames above is all that
+	// is needed to keep the stack consistent; the next draw to the target frame
+	// buffer will begin the correct frame.
 }
 
 void context::clear_framebuffer_color()
