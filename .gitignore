@@ -1,0 +1,8 @@
+**/out/*
+build/vcpkg/overlay/
+build/vcpkg/test/CMakeCache.txt
+build/vcpkg/test/CMakeFiles/
+build/vcpkg/test/cmake_install.cmake
+build/vcpkg/test/Makefile
+build/vcpkg/test/Makefiles/
+build/vcpkg/test/test

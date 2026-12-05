@@ -1,0 +1,9 @@
+Name: ruis-render-metal   # human-readable name
+Description: C++ Metal renderer for the ruis GUI library
+Version: $(version)
+URL: https://github.com/cppfw/ruis-render-metal
+Requires:
+Conflicts:
+Libs: -lruis-render-metal
+Libs.private:
+Cflags:

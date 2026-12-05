@@ -1,0 +1,179 @@
+name: ci
+on:
+  push:
+    branches:
+      - main
+    tags: ['*']
+  pull_request:
+    branches:
+      - main
+env:
+  PACKAGE_NAME: ${{ github.event.repository.name }}
+  PACKAGE_VERSION: ${{ github.sha }}
+jobs:
+##### vcpkg-macos #####
+  vcpkg-macos:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - Debug
+          - Release
+    name: vcpkg - macos | ${{ matrix.config }}
+    steps:
+    - name: workaround python2 and python3 issue when upgrading python
+      run : |
+        rm -rf /usr/local/bin/2to3*
+        rm -rf /usr/local/bin/idle3*
+        rm -rf /usr/local/bin/pydoc3*
+        rm -rf /usr/local/bin/python3
+        rm -rf /usr/local/bin/python3-config
+        rm -rf /usr/local/bin/python3*
+        rm -rf /usr/local/bin/python3*-config
+    - name: git clone
+      uses: myci-actions/checkout@main
+      with:
+        submodules: true #  non-recursive, no remote
+    - name: install vcpkg
+      run: |
+        git clone https://github.com/microsoft/vcpkg.git vcpkg-installation
+        (cd vcpkg-installation; ./bootstrap-vcpkg.sh)
+    - name: set VCPKG_ROOT
+      uses: myci-actions/export-env-var@main
+      with: {name: VCPKG_ROOT, value: "$(pwd)/vcpkg-installation"}
+    - name: add VCPKG_ROOT to PATH
+      uses: myci-actions/export-env-var@main
+      with: {name: PATH, value: "$PATH:$VCPKG_ROOT"}
+    - name: add cppfw tap
+      run: |
+        brew tap cppfw/tap
+        brew trust cppfw/tap
+        brew update
+    - name: install ci tools
+      run: brew install openssl myci cmake
+    - name: prepare vcpkg port
+      run: |
+        myci-vcpkg-prepare.sh --vcpkg-dir build/vcpkg --git-ref ${{ github.sha }}
+    - name: test vcpkg port
+      run: |
+        cd build/vcpkg/test
+        cmake .
+        cmake --build . --parallel --config ${{ matrix.config }}
+        ./test
+    - name: upload vcpkg logs to artifacts
+      if: always() # even if previous steps fail, this one needs to be run
+      uses: actions/upload-artifact@v4
+      with:
+        name: vcpkg_macos_${{ matrix.config }}_logs
+        path: |
+          vcpkg-installation/buildtrees/*/*.log
+          vcpkg-installation/buildtrees/*/*.txt
+          build/vcpkg/**/*.log
+        if-no-files-found: warn
+    - name: deploy vcpkg port
+      run: |
+        myci-deploy-vcpkg.sh --repo cppfw/vcpkg-repo --port-dir build/vcpkg/overlay/${PACKAGE_NAME}
+      if: startsWith(github.ref, 'refs/tags/')
+##### vcpkg-ios #####
+  vcpkg-ios:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - Debug
+          - Release
+    name: vcpkg - ios | ${{ matrix.config }}
+    steps:
+    - name: workaround python2 and python3 issue when upgrading python
+      run : |
+        rm -rf /usr/local/bin/2to3*
+        rm -rf /usr/local/bin/idle3*
+        rm -rf /usr/local/bin/pydoc3*
+        rm -rf /usr/local/bin/python3
+        rm -rf /usr/local/bin/python3-config
+        rm -rf /usr/local/bin/python3*
+        rm -rf /usr/local/bin/python3*-config
+    - name: git clone
+      uses: myci-actions/checkout@main
+      with:
+        submodules: true #  non-recursive, no remote
+    - name: install vcpkg
+      run: |
+        git clone https://github.com/microsoft/vcpkg.git vcpkg-installation
+        (cd vcpkg-installation; ./bootstrap-vcpkg.sh)
+    - name: set VCPKG_ROOT
+      uses: myci-actions/export-env-var@main
+      with: {name: VCPKG_ROOT, value: "$(pwd)/vcpkg-installation"}
+    - name: add VCPKG_ROOT to PATH
+      uses: myci-actions/export-env-var@main
+      with: {name: PATH, value: "$PATH:$VCPKG_ROOT"}
+    - name: add cppfw tap
+      run: |
+        brew tap cppfw/tap
+        brew trust cppfw/tap
+        brew update
+    - name: install ci tools
+      run: brew install openssl myci cmake
+    - name: prepare vcpkg port
+      run: |
+        myci-vcpkg-prepare.sh --vcpkg-dir build/vcpkg --git-ref ${{ github.sha }}
+    - name: test vcpkg port
+      run: |
+        cd build/vcpkg/test
+        cmake -G Xcode -D CMAKE_SYSTEM_NAME=iOS -D VCPKG_TARGET_TRIPLET=arm64-ios-simulator .
+        cmake --build . --parallel --config ${{ matrix.config }} -- -sdk iphonesimulator -arch arm64
+    - name: upload vcpkg logs to artifacts
+      if: always() # even if previous steps fail, this one needs to be run
+      uses: actions/upload-artifact@v4
+      with:
+        name: vcpkg_ios_${{ matrix.config }}_logs
+        path: |
+          vcpkg-installation/buildtrees/*/*.log
+          vcpkg-installation/buildtrees/*/*.txt
+          build/vcpkg/**/*.log
+        if-no-files-found: warn
+##### macos #####
+  macos:
+    runs-on: macos-latest
+    steps:
+    - name: workaround python2 and python3 issue when upgrading python
+      run : |
+        rm -rf /usr/local/bin/2to3*
+        rm -rf /usr/local/bin/idle3*
+        rm -rf /usr/local/bin/pydoc3*
+        rm -rf /usr/local/bin/python3
+        rm -rf /usr/local/bin/python3-config
+        rm -rf /usr/local/bin/python3*
+        rm -rf /usr/local/bin/python3*-config
+    - name: git clone
+      uses: myci-actions/checkout@main
+    - name: add cppfw tap
+      run: |
+        brew tap cppfw/tap
+        brew trust cppfw/tap
+        brew update
+    - name: install ci tools
+      run: brew install myci make
+    - name: set PATH to use latest make
+      uses: myci-actions/export-env-var@main
+      with: {name: PATH, value: "$HOMEBREW_PREFIX/opt/make/libexec/gnubin:$PATH"}
+    - name: set CFLAGS
+      uses: myci-actions/export-env-var@main
+      with: {name: CFLAGS, value: "-isystem $HOMEBREW_PREFIX/include $CFLAGS"}
+    - name: set CXXFLAGS
+      uses: myci-actions/export-env-var@main
+      with: {name: CXXFLAGS, value: "-isystem $HOMEBREW_PREFIX/include $CXXFLAGS"}
+    - name: set LDFLAGS
+      uses: myci-actions/export-env-var@main
+      with: {name: LDFLAGS, value: "-L $HOMEBREW_PREFIX/lib $LDFLAGS"}
+    - name: install deps
+      run: myci-brew-install.sh `myci-list-deps-homebrew.sh`
+    - name: build
+      run: make --include-dir=$(brew --prefix)/include
+    - name: test
+      run: make --include-dir=$(brew --prefix)/include test
+    - name: deploy
+      run: myci-deploy-homebrew.sh --tap cppfw/tap
+      if: startsWith(github.ref, 'refs/tags/')
