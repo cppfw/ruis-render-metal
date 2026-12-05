@@ -1,5 +1,5 @@
 /*
-ruis-render-metal - Metal renderer for ruis GUI library
+ruis-render-metal - Metal renderer for the ruis GUI library
 
 Copyright (C) 2026-2026  Ivan Gagis <igagis@gmail.com>
 

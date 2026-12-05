@@ -1,6 +1,6 @@
 PROJECT_NAME           = "ruis-render-metal"
 PROJECT_NUMBER         = $(version)
-PROJECT_BRIEF          = "C++ Metal renderer for ruis GUI library"
+PROJECT_BRIEF          = "C++ Metal renderer for the ruis GUI library"
 OUTPUT_DIRECTORY       = out
 HTML_OUTPUT            = out
 GENERATE_HTML          = YES
