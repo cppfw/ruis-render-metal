@@ -1,3 +1,9 @@
+ruis-render-metal (1.0.3) unstable; urgency=medium
+
+  * make depth and stencil textures private
+
+ -- Ivan Gagis <igagis@gmail.com>  Sun, 06 Dec 2026 16:02:02 +0000
+
 ruis-render-metal (1.0.2) unstable; urgency=medium
 
   * fix deploy
