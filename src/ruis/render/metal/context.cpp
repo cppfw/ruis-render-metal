@@ -92,6 +92,12 @@ NS::SharedPtr<MTL::Texture> context::ensure_window_depth_texture(const r4::vecto
 
 	auto descriptor = NS::RetainPtr(MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatDepth32Float, dims.x(), dims.y(), false));
 	descriptor->setUsage(MTL::TextureUsageRenderTarget);
+	// The texture's storage mode decides whether its memory is shared between the CPU and the GPU
+	// (MTL::StorageModeShared) or private to the GPU (MTL::StorageModePrivate), i.e. completely
+	// inaccessible to the CPU. Depth/stencil textures cannot be allocated with the shared mode on
+	// all devices (e.g. the iOS simulator), and private storage is all they need anyway, since only
+	// the GPU ever writes or reads depth attachments.
+	descriptor->setStorageMode(MTL::StorageModePrivate);
 	this->window_depth_texture = NS::TransferPtr(fac.get_device()->newTexture(descriptor.get()));
 	this->window_depth_dims = dims;
 	return this->window_depth_texture;
