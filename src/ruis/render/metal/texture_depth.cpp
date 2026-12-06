@@ -37,6 +37,9 @@ texture_depth::texture_depth(
 
 	auto descriptor = NS::RetainPtr(MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatDepth32Float, dims.x(), dims.y(), false));
 	descriptor->setUsage(MTL::TextureUsageRenderTarget);
+	// depth/stencil textures cannot be allocated with the default shared storage mode on all devices
+	// (e.g. the iOS simulator), so use private storage explicitly
+	descriptor->setStorageMode(MTL::StorageModePrivate);
 	this->texture = NS::TransferPtr(device->newTexture(descriptor.get()));
 }
 

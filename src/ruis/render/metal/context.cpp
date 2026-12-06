@@ -92,6 +92,9 @@ NS::SharedPtr<MTL::Texture> context::ensure_window_depth_texture(const r4::vecto
 
 	auto descriptor = NS::RetainPtr(MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatDepth32Float, dims.x(), dims.y(), false));
 	descriptor->setUsage(MTL::TextureUsageRenderTarget);
+	// depth/stencil textures cannot be allocated with the default shared storage mode on all devices
+	// (e.g. the iOS simulator), so use private storage explicitly
+	descriptor->setStorageMode(MTL::StorageModePrivate);
 	this->window_depth_texture = NS::TransferPtr(fac.get_device()->newTexture(descriptor.get()));
 	this->window_depth_dims = dims;
 	return this->window_depth_texture;
