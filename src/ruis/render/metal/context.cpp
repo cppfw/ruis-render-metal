@@ -315,7 +315,13 @@ void context::begin_frame_for(ruis::render::frame_buffer* fb)
 		layer = &this->get_metal_layer();
 		drawable = layer->nextDrawable();
 		if (drawable == nullptr) {
-			throw std::runtime_error("metal::context::begin_frame_for(): CAMetalLayer returned no drawable");
+			// The drawable pool is exhausted: every in-flight drawable has not been
+			// presented/returned yet (e.g. several windows rendering in the same frame
+			// under GPU load). Skip this frame instead of crashing: the window keeps its
+			// previously presented frame and a fresh drawable will be available on a later
+			// cycle. No frame is pushed, so the subsequent draws in this frame are
+			// skipped and swap_frame_buffers() presents nothing.
+			return;
 		}
 		color_texture = drawable->texture();
 		color_format = layer->pixelFormat();
@@ -374,6 +380,11 @@ MTL::RenderCommandEncoder* context::ensure_frame()
 	auto* fb = this->get_framebuffer().get();
 	if (this->frame_stack.empty() || this->frame_stack.back().fb != fb) {
 		this->begin_frame_for(fb);
+	}
+	// begin_frame_for() may have skipped the frame (no drawable available for the
+	// window), in which case there is no current frame for this frame buffer.
+	if (this->frame_stack.empty() || this->frame_stack.back().fb != fb) {
+		return nullptr;
 	}
 	return this->frame_stack.back().encoder;
 }
@@ -441,6 +452,11 @@ void context::draw(
 )
 {
 	auto encoder = this->ensure_frame();
+	if (encoder == nullptr) {
+		// No frame could be begun for the current frame buffer (e.g. the window's
+		// drawable pool is exhausted); skip this draw.
+		return;
+	}
 
 	auto key = this->make_key(va, kind);
 	auto pipeline = this->get_pipeline(key);
