@@ -152,7 +152,7 @@ class context : public ruis::render::context
 
 	NS::SharedPtr<MTL::DepthStencilState> depth_stencil_state;
 	bool blend_enabled = false;
-	bool depth_enabled = true;
+	bool depth_enabled = false; // depth testing is off until a widget explicitly enables it
 	bool scissor_enabled = false;
 	r4::rectangle<uint32_t> scissor_rect{};
 	r4::rectangle<uint32_t> viewport_rect{};
